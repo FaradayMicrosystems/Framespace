@@ -117,7 +117,8 @@ func run(m) -> void:
 	for pp in main.PALETTE:
 		if pp.cat == "Structures":
 			nps += 1
-	check("v0.41: 10 structures (3 pop-up gazebos, carport, donga, portable toilet, 2 shelters, tiny home x2)", nps == 10, str(nps))
+	check("v0.43: 11 structures (3 pop-up gazebos, carport, donga, storage shed, portable toilet, 2 shelters, tiny home x2)", nps == 11, str(nps))
+	check("v0.43: Storage shed 3 x 4.5 m (roller door) is in Structures", labels.has("Storage shed 3 x 4.5 m (roller door)") and main.PALETTE[labels.find("Storage shed 3 x 4.5 m (roller door)")].cat == "Structures")
 	# v0.33: wall / ceiling things ignore gravity; tripod lights + flags.
 	for nm in ["Alaska state flag (3 x 5 ft)", "Australian flag (900 x 1800)"]:
 		check("v0.33 wall-mount flag: " + nm, labels.has(nm) and main.PALETTE[labels.find(nm)].cat == "Wall mount" and main.PALETTE[labels.find(nm)].outline.get("mount", "") == "wall")
