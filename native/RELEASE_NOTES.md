@@ -1,6 +1,16 @@
-# Framespace v0.44 (Quest 3 APK)
+# Framespace 0.45 (Quest 3)
 
-**Install:** download `framespace.apk` below and sideload it over v0.43. Your saved rooms are kept.
+**Install:** sideload `framespace.apk` over the version you have. Your rooms are kept.
+
+**New: Share to phone.** Left ≡ button > **Share to phone**.
+
+- **Send this room:** opens the room on your phone, in Framespace Showcase.
+- **Code:** type it into Showcase once to link your phone.
+- **Rooms from the phone** arrive as a new room ending in "(phone)". Nothing on the headset is overwritten.
+- **Objects boxed on the phone** arrive in Y / B > Custom.
+- Works on your own Wi-Fi only. It's off until you turn it on.
+
+## Also in this version (0.44 was never published)
 
 **New: Tools you hold.** Y / B opens the objects menu, and its sidebar now starts with two tabs, **Tools** and **Custom**. Pick a tool and it goes in the hand you picked it with. **Stick click puts it away.**
 

@@ -6,6 +6,8 @@ Measure, design and wireframe real spaces on **Meta Quest 3**, right in the brow
 
 **Native app (offline, saved rooms, no boundary):** see [native/README.md](native/README.md). Download the APK from the [latest release](https://github.com/FaradayMicrosystems/Framespace/releases/latest) (v0.22) and sideload it.
 
+**Phone app:** [Framespace Showcase](showcase/README.md) opens your rooms in AR on an Android phone, and boxes real objects to use in the headset. Every release holds both apps, each with its own version number.
+
 ## Controls (Touch controllers, either hand)
 
 | Do this | Get this |
@@ -67,4 +69,4 @@ Desktop try-out: open the page with `?emulate` to load the Quest 3 emulator.
 - [Full plan: development to launch, costs, testing](docs/PLAN.md)
 - [Build log](BUILD_LOG.md)
 
-Third-party: three.js (MIT) and Meta IWER (MIT), vendored in `vendor/`.
+Third-party: three.js and its line drawing add-on (MIT) and Meta IWER (MIT), vendored in `vendor/`.

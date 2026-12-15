@@ -9,7 +9,7 @@ extends Node3D
 const UIPanel := preload("res://scripts/ui_panel.gd")
 const SceneAnchorScene := preload("res://scene_anchor.tscn")
 
-const BUILD := "0.35"
+const BUILD := "0.45"
 const MIN_SIZE := 0.01        # 1 cm smallest dimension
 const SNAP_POINT := 0.025     # tape points snap to corners/points within 2.5 cm
 const CLIP_MAX := 5
@@ -280,7 +280,7 @@ const MENU_TOOLS := [
 ]
 const MENU_SETTINGS := [
 	"units", "roomvis", "scan",
-	"save", "rooms", "export", "clear",
+	"save", "rooms", "share", "export", "clear",
 	"turnl5", "turnl1", "turnr1", "turnr5",
 	"accuracy", "roominfo", "fitcheck", "fixfloor",
 	"quit",
@@ -453,6 +453,7 @@ var tray_follow := false       # tapped open: rides 25 cm in front of that contr
 var tray_hold: Ctrl = null     # hand still holding Y / B: same, for the objects menu
 var menu_dirty := true
 var selftest := false
+var share                      # scripts/share.gd: Share to phone
 
 var occlusion := true          # wireframes hide the lines behind other objects
 var floor_offset := 0.0        # v0.41 Fix floor: height shift of the XR origin so the real floor sits at y = 0
@@ -505,6 +506,9 @@ func _ready() -> void:
 	_init_xr()
 	load_settings()
 	load_accuracy()
+	share = load("res://scripts/share.gd").new()     # v0.45: Wi-Fi sharing with Framespace Showcase
+	add_child(share)
+	share.setup(self)
 	if not xr_active:
 		# Desktop / CI: no headset, so start the room straight away.
 		start_rooms.call_deferred()
@@ -1970,6 +1974,7 @@ func button_text(id: String) -> String:
 		"save": return "Save room"
 		"rooms": return "Rooms..."
 		"export": return "Export"
+		"share": return "Share to phone..."
 		"quit": return "Quit app"
 		"turnl5": return "Turn room 5° left"
 		"turnl1": return "Turn room 1° left"
@@ -2004,6 +2009,13 @@ func menu_items() -> Array:
 		for r in list_rooms():
 			out.append({"id": "room:" + r.id, "label": r.name, "sub": "%d shapes · %s" % [r.count, r.updated], "active": r.id == room.get("id", "")})
 		return out
+	if menu_page == "share":
+		return [
+			{"id": "back", "label": "< Back"},
+			{"id": "sharesend", "label": "Send this room", "sub": room.get("name", "Room"), "color": C_CYAN},
+			{"id": "shareon", "label": "Sharing: on" if share.on else "Sharing: off", "sub": "tap to turn off" if share.on else "tap to turn on", "active": share.on},
+			{"id": "sharecode", "label": "New code", "sub": "unpairs every phone"},
+		]
 	if menu_page == "accuracy":
 		return accuracy_items()
 	if menu_page == "roominfo":
@@ -2100,6 +2112,12 @@ func menu_header() -> Array:
 			[accuracy_summary(), C_YELLOW],
 			[("Last: %s  %.1f mm (true %.1f, error %+.1f)" % [last.ref, last.measured_mm, last.true_mm, last.error_mm]) if last else "Pick a reference, then tap its two ends with the trigger.", Color(0.6, 0.65, 0.7)],
 		]
+	if menu_page == "share":
+		return [
+			[status, Color.WHITE],
+			["Code:  %s %s" % [share.code.substr(0, 3), share.code.substr(3)], C_YELLOW],
+			[("Address: %s%s" % [share.address(), "  ·  phone connected" if share.phone_here() else ""]) if share.address() != "" else "The headset isn't on Wi-Fi.", Color(0.6, 0.65, 0.7)],
+		]
 	if menu_page == "roominfo":
 		var out := [[status, Color.WHITE]]
 		for l in room_info_lines():
@@ -2114,7 +2132,7 @@ func menu_header() -> Array:
 
 
 func rebuild_menu() -> void:
-	var title: String = {"rooms": "ROOMS", "accuracy": "ACCURACY TEST", "roominfo": "ROOM INFO"}.get(menu_page,
+	var title: String = {"rooms": "ROOMS", "accuracy": "ACCURACY TEST", "roominfo": "ROOM INFO", "share": "SHARE TO PHONE"}.get(menu_page,
 		("TOOLS" if menu_kind == "tools" else "FRAMESPACE  " + BUILD))
 	menu.build(title, menu_header(), menu_items(), 4, 0.075)
 	menu_dirty = false
@@ -2502,6 +2520,22 @@ func on_button(id: String, c: Ctrl = null) -> void:
 			set_status("Saved %s." % room.get("name", "room"))
 		"rooms":
 			menu_page = "rooms"
+		"share":
+			menu_page = "share"
+			set_status("Open Showcase on your phone (same Wi-Fi) and tap Connect.")
+		"sharesend":
+			if share.send_room():
+				set_status("%s is ready. It opens on your phone once Showcase is connected." % room.get("name", "Room"))
+			else:
+				set_status("Sharing couldn't start. Close and reopen Framespace.")
+		"shareon":
+			if share.set_on(not share.on):
+				set_status("Sharing on. Only a phone with the code can connect." if share.on else "Sharing off.")
+			else:
+				set_status("Sharing couldn't start. Close and reopen Framespace.")
+		"sharecode":
+			share.new_code()
+			set_status("New code. Type it into Showcase on your phone.")
 		"settings":
 			menu_page = "settings"
 		"back":
@@ -4583,7 +4617,7 @@ func load_custom() -> void:
 	if data is Array:
 		for it in data:
 			if it is Dictionary and it.has("type") and it.has("dims") and COLORS.has(it.type):
-				custom_objs.append({"label": String(it.get("label", "Custom")), "type": it.type, "dims": it.dims, "outline": it.get("outline", {})})
+				custom_objs.append({"label": String(it.get("label", "Custom")), "type": it.type, "dims": it.dims, "outline": it.get("outline", {}), "uid": String(it.get("uid", ""))})
 
 
 func save_custom_file() -> void:

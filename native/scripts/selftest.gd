@@ -793,7 +793,7 @@ func run(m) -> void:
 	press.call("stick")
 	check("Stick click again closes it", not main.menu.is_open)
 	press.call("menu")
-	check("Left ≡: settings menu (16 buttons incl. Fix floor, no Occlusion toggle)", main.menu.is_open and main.menu_kind == "settings" and main.menu.items.size() == 16 and main.menu.item("fixfloor") != null and main.menu.item("occlude") == null and main.menu.item("units") != null and main.menu.item("tape") == null and main.menu.item("copy") == null, str(main.menu.items.size()))
+	check("Left ≡: settings menu (17 buttons incl. Fix floor, no Occlusion toggle)", main.menu.is_open and main.menu_kind == "settings" and main.menu.items.size() == 17 and main.menu.item("fixfloor") != null and main.menu.item("occlude") == null and main.menu.item("units") != null and main.menu.item("tape") == null and main.menu.item("copy") == null, str(main.menu.items.size()))
 	press.call("menu")
 	check("≡ again closes it", not main.menu.is_open)
 	cu.btn = {}
@@ -1564,6 +1564,43 @@ func run(m) -> void:
 	check("Clear all removes drawings", main.strokes.size() < nsx)
 	main.undo()
 	check("...Undo brings them back", main.strokes.size() == nsx, str(main.strokes.size()))
+
+	# v0.45: Share to phone (the real HTTP path is tested with Showcase in showcase/test/share.test.cjs).
+	var sh = main.share
+	check("Share: off until turned on, 6-digit code", not sh.on and sh.code.length() == 6 and sh.code.is_valid_int(), sh.code)
+	main.on_button("share")
+	check("Share page has Send this room and the code", main.menu_items().any(func(i): return i.id == "sharesend") and String(main.menu_header()[1][0]).contains(sh.code.substr(0, 3)))
+	main.on_button("sharesend")
+	check("Send this room turns sharing on and marks the room", sh.on and sh.drop.seq > 0 and sh.drop.id == main.room.id)
+	var code_h := {"x-framespace-code": sh.code}
+	check("Hello needs no code", sh.handle("GET", "/fs/hello", {}, {}, "")[0] == 200)
+	check("Rooms need the code", sh.handle("GET", "/fs/rooms", {}, {}, "")[0] == 401 and sh.handle("GET", "/fs/rooms", {}, code_h, "")[0] == 200)
+	check("A made-up room id can't reach other files", sh.handle("GET", "/fs/room", {"id": "../custom_objects"}, code_h, "")[0] == 404)
+	var sent = sh.handle("GET", "/fs/room", {"id": main.room.id}, code_h, "")[1]
+	var rooms_n: int = main.list_rooms().size()
+	var back = sh.handle("POST", "/fs/room", {}, code_h, JSON.stringify(sent))
+	check("A room from the phone is saved as a new copy", back[0] == 200 and main.list_rooms().size() == rooms_n + 1 and String(back[1].name).ends_with("(phone)"), str(back))
+	var home_id: String = main.room.id
+	var n_home: int = main.shapes.size()
+	var copy_id: String = main.list_rooms().filter(func(x): return x.name == back[1].name)[0].id
+	main.load_room(copy_id)
+	check("...and opens with every object", main.shapes.size() == n_home, "%d / %d" % [main.shapes.size(), n_home])
+	main.delete_current_room()
+	main.load_room(home_id)
+	check("Broken rooms are refused", sh.handle("POST", "/fs/room", {}, code_h, '{"shapes":[{"type":"box","dims":{"x":-1}}]}')[0] == 400 and sh.handle("POST", "/fs/room", {}, code_h, "junk")[0] == 400)
+	var cus := [{"uid": "t-1", "label": "Phone box", "type": "box", "dims": {"x": 0.6, "y": 0.4, "z": 0.3}, "outline": {"poly": [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]}}, {"type": "blob"}]
+	var cr = sh.handle("POST", "/fs/custom", {}, code_h, JSON.stringify(cus))[1]
+	check("Custom objects from the phone are added, bad ones skipped", cr.added == 1 and cr.bad == 1 and main.custom_objs[-1].label == "Phone box", str(cr))
+	check("Sending the same object twice adds it once", sh.handle("POST", "/fs/custom", {}, code_h, JSON.stringify(cus))[1].added == 0)
+	main.load_custom()
+	check("...still true after a restart", sh.handle("POST", "/fs/custom", {}, code_h, JSON.stringify(cus))[1].skipped == 1)
+	for i in 5:
+		sh.handle("GET", "/fs/rooms", {}, {"x-framespace-code": "nope"}, "")
+	check("Five wrong codes lock it for 30 s", sh.handle("GET", "/fs/rooms", {}, code_h, "")[0] == 429)
+	sh.locked_until = 0
+	main.custom_objs.pop_back()
+	main.save_custom_file()
+	sh.set_on(false)
 
 	# Export.
 	var res: Dictionary = main.export_all()

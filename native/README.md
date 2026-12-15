@@ -64,6 +64,8 @@ Think brush and canvas: point at things, pick them up with the trigger, put them
 - **Eraser:** hold trigger and rub through drawings (3 cm around the tip).
 - **Whiteboard** (1800 × 1200 on castors): with a pen within 10 cm of either face, the stroke snaps flat onto the board and moves with it.
 
+**Share to phone (v0.45):** left ≡ > **Share to phone**. **Send this room** opens it in [Framespace Showcase](../showcase/README.md) on your phone. The phone needs the 6-digit code once. Rooms from the phone arrive as new rooms, and boxed objects arrive in Custom. Same Wi-Fi only; off until you turn it on.
+
 **Custom objects:** select any object (a trace, a box, a resized pallet...), open the objects menu (Y / B) > **Custom** and press **Save selected**. **Custom** shows your saved objects; pick one to place a copy. **Remove: on** deletes them. They're kept on the headset between sessions.
 
 **Walk-in loading:** the 10ft / 20ft / 40ft containers, the V7E open cargo, the F3E tray, the tandem trailer and the 4.5 t Pantech are hollow. Pin one, walk in, and drop or slide pallets onto its floor. Things dropped from above land on the roof.
