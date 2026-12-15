@@ -32,7 +32,7 @@ Think brush and canvas: point at things, pick them up with the trigger, put them
 | **Click both thumbsticks** | Tools menu, fixed in front of you |
 | **Left ≡ button** | **Settings** menu, stuck to the left hand: units, grid, room lines, scan, save, Rooms..., export, clear, Turn room, Accuracy test, Room info, Fit check, quit |
 | **X** or **A** | **Clipboard** menu. Pointing at a shape: Cut / Copy / Delete / Duplicate / **Pin** / Drop / **Hide** / Rename / **Save object** (to Custom) / Reset size / **Undo** / **Redo**. On empty space: Paste (where you pointed) / Next clip / Undo / Redo. Copies keep the name: Shelf, Shelf 02, Shelf 03... |
-| **Y** or **B** | **Objects** menu from [`objects.csv`](../objects.csv), with a sidebar: **Free draw** (Box draw, Wall draw, Ceiling draw, Trace), the categories, **Custom...** (Delete / Rename toggles at the top), **Save selected** |
+| **Y** or **B** | **Objects** menu from [`objects.csv`](../objects.csv), with a sidebar: **Tools** (held tools, whiteboard, pointer modes, Box / Wall / Ceiling draw, Trace, Grid...), **Custom** (Save selected, Delete / Rename toggles, your saved objects), then the object categories |
 | **Tap** X / A / Y / B | X / A: the clipboard menu pops up 20 cm in front of that controller and **stays put**. Y / B: the objects menu pops up **70 cm in front of that controller** and stays there; trigger-grab objects from it, tap again to close. Picking from it doesn't close it (the clipboard menu follows whatever you select). Tap the same button again to close it |
 | **Hold** X / A / Y / B | Quick-pick. X / A: point at an item **with the same hand** and **let go of the button** to pick it. Y / B: letting go picks nothing; the menu stays up until you **trigger-grab** one object, then it closes. The menu closes. An object you quick-pick hangs on your pointer: click the trigger to put it down |
 | **Rotate/Move:** hold **trigger** on an object | Pick it up. It hangs on your pointer. **Twist your wrist** to turn it. **Touch a surface** and it snaps to the grid on top of it, turning in 15° steps. Let go to place it; let go in mid-air and it falls onto whatever is below |
@@ -56,7 +56,15 @@ Think brush and canvas: point at things, pick them up with the trigger, put them
 - **Trace** (Y / B > Free draw): the dot sits on the floor 1 m out from the controller. Click each corner of the outline (or hold trigger and draw freehand), click the first corner again to close it, then **lift** the controller to set the height and click. You get a solid shape with the traced outline; its volume is the real shape's, not its box. Grip undoes the last point.
 - **Trace / Box are toggles:** the sidebar button says ON while it's active; tap it again to turn it off and go back to Rotate/Move.
 
-**Custom objects:** select any object (a trace, a box, a resized pallet...), open the objects menu (Y / B) and press **Save selected**. **Custom...** shows your saved objects; pick one to place a copy. **Remove: on** deletes them. They're kept on the headset between sessions.
+**Held tools (v0.44, Y / B > Tools):** pick one and it goes in that hand; **stick click puts it away**.
+- **Tape measure:** the hook is 10 cm out and catches corners, edges and surfaces. Trigger hooks it, pull the tape out (live length), trigger again (or let go after a pull) pins the measurement; it saves with the room. Grip retracts.
+- **Cut gun:** aim at an object, trigger: it goes into the gun (a small copy rides on top). Trigger again where it should go. Grip puts it back where it was.
+- **Copy gun:** trigger loads a copy; every trigger after that fires another copy where you aim. Grip empties it.
+- **Pens** (green, red, light blue, white, grey): hold trigger to draw a thick line in the air; stick up / down = thickness (3–30 mm). Drawings save with the room; Undo takes the last stroke back.
+- **Eraser:** hold trigger and rub through drawings (3 cm around the tip).
+- **Whiteboard** (1800 × 1200 on castors): with a pen within 10 cm of either face, the stroke snaps flat onto the board and moves with it.
+
+**Custom objects:** select any object (a trace, a box, a resized pallet...), open the objects menu (Y / B) > **Custom** and press **Save selected**. **Custom** shows your saved objects; pick one to place a copy. **Remove: on** deletes them. They're kept on the headset between sessions.
 
 **Walk-in loading:** the 10ft / 20ft / 40ft containers, the V7E open cargo, the F3E tray, the tandem trailer and the 4.5 t Pantech are hollow. Pin one, walk in, and drop or slide pallets onto its floor. Things dropped from above land on the roof.
 

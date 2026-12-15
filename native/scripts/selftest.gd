@@ -53,7 +53,7 @@ func run(m) -> void:
 	check("Yamaha XSR900 GP replaces the old motorcycle", labels.has("Yamaha XSR900 GP") and not labels.has("Motorcycle"))
 	var c20 = main.PALETTE[labels.find("20ft container")]
 	check("20ft container is 6058 x 2438 x 2591 mm outside", is_equal_approx(c20.dims.x, 6.058) and is_equal_approx(c20.dims.y, 2.591), str(c20.dims))
-	check("Palette loaded from objects.csv (156 objects, in 10 categories; v0.43: +storage shed)", main.PALETTE.size() == 156 and main.categories().size() == 10 and main.PALETTE[0].cat == "Pallets & boxes", str(main.PALETTE.size()))
+	check("Palette loaded from objects.csv (157 objects, in 11 categories; v0.44: +whiteboard in Tools)", main.PALETTE.size() == 157 and main.categories().size() == 11 and main.PALETTE[0].cat == "Pallets & boxes", str(main.PALETTE.size()))
 	check("AU pallet loaded, old Person cylinder, Wheelchair turn, Office desk, Car (sedan), 42/48 RU racks and the 50 cm spacer are gone", not (labels.has("Rack 42RU 1200D") or labels.has("Rack 48RU 1200D") or labels.has("Shelf spacer 50 cm") or labels.has("AU pallet loaded") or labels.has("Person 1.75 m") or labels.has("Wheelchair turn") or labels.has("Office desk") or labels.has("Car (sedan)")))
 	var ibc = main.PALETTE[labels.find("IBC 1000 L")] if labels.has("IBC 1000 L") else null
 	check("IBC 1000 L is a real wireframe (cage, tank, base), not a plain box", ibc != null and ibc.outline.parts.size() > 60)
@@ -258,7 +258,7 @@ func run(m) -> void:
 	var fd_ids := []
 	for it in main.free_draw_items():
 		fd_ids.append(it.id)
-	check("v0.41: objects menu has Free draw (Box, Wall, Ceiling draw) then its own Trace category", side_ids[0] == "cat:Free draw" and side_ids[1] == "cat:Trace" and fd_ids == ["side:box", "side:wall", "side:ceil"], str(side_ids) + str(fd_ids))
+	check("v0.44: objects menu sidebar starts with Tools then Custom (Free draw + Trace moved into Tools)", side_ids[0] == "cat:Tools" and side_ids[1] == "side:custom" and not side_ids.has("cat:Free draw") and not side_ids.has("cat:Trace") and side_ids.count("cat:Tools") == 1 and fd_ids == ["side:box", "side:wall", "side:ceil"], str(side_ids) + str(fd_ids))
 	check("...and the draw tools are no longer loose at the top of the sidebar", not side_ids.has("side:wall") and not side_ids.has("side:box"))
 	main.tray_cat = main.FREE_CAT
 	check("...picking Free draw shows the tools as tiles", main.tray_items().size() == 3 and main.tray_count() == 3)
@@ -693,7 +693,7 @@ func run(m) -> void:
 	check("Tap X again closes it", not main.ctx.is_open)
 	main.face_button(cu, "high", true, false, 12.0)
 	main.face_button(cu, "high", false, true, 12.1)
-	check("Tap Y: objects menu (first category, up to 4 x 4) + sidebar (Free draw, categories, Custom, Save selected)", main.tray.is_open and main.tray_side.is_open and main.tray.items.size() == mini(16, main.cat_indices().size()) and main.tray_side.item("cat:Vehicles") != null and main.tray_side.item("cat:Free draw") != null and main.tray_side.item("side:custom") != null and main.tray_side.item("side:save") != null)
+	check("Tap Y: objects menu (first category, up to 4 x 4) + sidebar (Tools, Custom, categories)", main.tray.is_open and main.tray_side.is_open and main.tray.items.size() == mini(16, main.cat_indices().size()) and main.tray_side.item("cat:Vehicles") != null and main.tray_side.item("cat:Tools") != null and main.tray_side.item("side:custom") != null and main.tray_side.item("side:save") == null)
 	check("...sidebar sits left of the grid", main.tray.to_local(main.tray_side.global_position).x < -(main.tray.size.x + main.tray_side.size.x) / 2.0 + 0.001)
 	check("...it opens 25 cm in front of that controller", absf(main.tray.global_position.distance_to(cu.node.global_position) - 0.25) < 0.01, str(main.tray.global_position))
 	cu.node.position += Vector3(0.3, -0.2, 0.1)
@@ -923,11 +923,11 @@ func run(m) -> void:
 	check("Accuracy test page opens from the menu", main.menu_page == "accuracy" and main.menu.item("acc:a4l") != null and main.menu.item("accu:+10") != null)
 	main.on_button("acc:a4l")
 	check("Picking A4 starts the test and closes the menu", main.mode == "acctest" and not main.menu.is_open and is_equal_approx(main.acc_ref.mm, 297.0))
-	var nm0: int = main.measures.size()
+	var tnm0: int = main.measures.size()
 	main.add_pending_point(Vector3(10, 0.8, 10))
 	main.add_pending_point(Vector3(10.299, 0.8, 10))
 	check("Trial 1: A4 measured 299 mm = +2.0 mm", main.acc_trials.size() == 1 and is_equal_approx(main.acc_trials[0].error_mm, 2.0), str(main.acc_trials))
-	check("...is not saved as a room measurement", main.measures.size() == nm0)
+	check("...is not saved as a room measurement", main.measures.size() == tnm0)
 	main.start_accuracy("a4s")
 	main.add_pending_point(Vector3(10, 0.8, 11))
 	main.add_pending_point(Vector3(10, 0.8, 11.207))
@@ -1409,6 +1409,161 @@ func run(m) -> void:
 	main.custom_remove = false
 	main.close_tray()
 	main.select(null)
+
+	# ---------------------------------------------------------------- v0.44 held tools
+	var hc = main.ctrls[1]
+	main.set_tool("select", false)
+	main.tray_page = "all"
+	main.tray_cat = main.TOOLS_CAT
+	main.tray_scroll = 0
+	var tt_ids := []
+	for it in main.tools_tab_items():
+		tt_ids.append(it.id)
+	var wbi := -1
+	for i in main.PALETTE.size():
+		if main.PALETTE[i].label.begins_with("Whiteboard"):
+			wbi = i
+	check("v0.44 Tools tab: tape, cut gun, copy gun, 5 pens, eraser, whiteboard, pointer modes, draw tools, grid", tt_ids.slice(0, 9) == ["tool:tape", "tool:cutgun", "tool:copygun", "tool:pen:green", "tool:pen:red", "tool:pen:lightblue", "tool:pen:white", "tool:pen:grey", "tool:eraser"] and tt_ids.has("obj:%d" % wbi) and tt_ids.has("mode:select") and tt_ids.has("mode:tape") and tt_ids.has("side:box") and tt_ids.has("side:trace") and tt_ids.has("mode:grid"), str(tt_ids))
+	check("...4 x 4 window, the rest scrolls", main.tray_items().size() == 16 and main.tray_count() == tt_ids.size(), str(main.tray_count()))
+	main.tray_page = "custom"
+	check("v0.44 Custom tab: Save selected, Delete, Rename, then saved objects", main.custom_items()[0].id == "side:save" and main.custom_items()[1].id == "cus:delete" and main.custom_items()[2].id == "cus:rename")
+	main.tray_page = "all"
+	main.tray_cat = ""
+	main.open_tray(hc)
+	main.grab_from_tray(hc, "tool:pen:green", "trigger")
+	check("Picking the green pen puts it in that hand and closes the menu", hc.tool == "pen:green" and hc.tool_mesh != null and hc.tool_mesh.get_parent() == hc.node and not main.tray.is_open)
+	# Draw in the air: trigger held while the hand moves 20 cm.
+	var ns0: int = main.strokes.size()
+	hc.d = Vector3(0, 0, -1)
+	hc.o = Vector3(40, 1.2, 40)
+	main.held_trigger_down(hc)
+	for k in 50:
+		hc.o = Vector3(40 + k * 0.004, 1.2 + sin(k * 0.2) * 0.02, 40)
+		main.pen_hold(hc)
+	main.held_trigger_up(hc)
+	check("Pen: holding trigger leaves a stroke in the air", main.strokes.size() == ns0 + 1 and main.strokes[-1].pts.size() >= 40 and main.strokes[-1].board == null and main.strokes[-1].node.get_parent() == main.content, str(main.strokes.size()))
+	check("...as a thick tube (8 mm), green", main.strokes[-1].node.mesh.get_surface_count() == 1 and is_equal_approx(main.strokes[-1].w, 0.008) and main.strokes[-1].color == "green")
+	main.undo()
+	check("...Undo takes the stroke away", main.strokes.size() == ns0)
+	hc.btn = {"sy": 1.0}
+	hc.latch_y = false
+	main.held_frame(hc)
+	check("Pen: stick up = thicker (12 mm)", is_equal_approx(main.pen_w, 0.012), str(main.pen_w))
+	hc.btn = {"sy": -1.0}
+	hc.latch_y = false
+	main.held_frame(hc)
+	hc.btn = {}
+	# Whiteboard: strokes within 10 cm of the face snap flat onto it.
+	var wb = main.make_shape("box", main.PALETTE[wbi].dims, Vector3(50, 0.95, 50), Quaternion.IDENTITY, "Whiteboard 01", main.PALETTE[wbi].outline)
+	check("Whiteboard: a white board face, flagged as a board", wb.outline.get("board", false) and wb.node.get_node_or_null("BoardFace") != null)
+	var bx0: Transform3D = wb.node.transform
+	hc.o = bx0 * Vector3(0.07, 0.3, -0.3) - hc.d * 0.1
+	main.pen_down(hc)
+	for k in 40:
+		hc.o = bx0 * Vector3(0.07 - k * 0.001, 0.3 + k * 0.005, -0.3 + k * 0.01) - hc.d * 0.1
+		main.pen_hold(hc)
+	main.pen_up(hc)
+	var bst: Dictionary = main.strokes[-1]
+	var flat := true
+	for q in bst.pts:
+		if absf(q.x - (main.BOARD_T * 0.6 + 0.0015)) > 1e-4:
+			flat = false
+	check("Pen within 10 cm of the board: the stroke lies flat on its face", bst.board == wb and flat and bst.node.get_parent() == wb.node and bst.pts.size() >= 30, str(bst.pts[0]))
+	wb.node.position += Vector3(1, 0, 0)
+	check("...and moves with the board", bst.node.global_position.distance_to(wb.node.global_position) < 1e-4)
+	wb.node.position -= Vector3(1, 0, 0)
+	hc.o = bx0 * Vector3(0.3, 0.3, 0.0) - hc.d * 0.1
+	main.pen_down(hc)
+	hc.o += Vector3(0.05, 0.05, 0)
+	main.pen_hold(hc)
+	main.pen_up(hc)
+	check("Pen 30 cm from the board: stays in the air", main.strokes[-1].board == null)
+	main.undo()
+	# Air stroke for the eraser.
+	hc.o = Vector3(60, 1.2, 60)
+	main.pen_down(hc)
+	for k in 50:
+		hc.o = Vector3(60 + k * 0.004, 1.2, 60)
+		main.pen_hold(hc)
+	main.pen_up(hc)
+	var ns1: int = main.strokes.size()
+	# Saved with the room, reloaded.
+	main.save_room_now()
+	var rd: Dictionary = main.room_data()
+	check("Drawings save with the room (air + whiteboard)", rd.drawings.size() == ns1 and rd.drawings.any(func(x): return x.board == "Whiteboard 01"), str(rd.drawings.size()))
+	main.load_room(main.room.id)
+	var wb2 = null
+	for s5 in main.shapes:
+		if s5.name == "Whiteboard 01":
+			wb2 = s5
+	check("...and load back, the board writing on the board", main.strokes.size() == ns1 and wb2 != null and main.strokes.any(func(x): return x.board == wb2), str(main.strokes.size()))
+	# Eraser: rub through the middle of the air stroke: it splits in two. Undo puts it back.
+	main.grab_from_tray(hc, "tool:eraser", "trigger")
+	check("Eraser in hand (pen put down)", hc.tool == "eraser")
+	hc.o = Vector3(60.1, 1.2, 60)
+	main.held_trigger_down(hc)
+	main.held_trigger_up(hc)
+	check("Eraser: rubbing the middle splits the stroke in two", main.strokes.size() == ns1 + 1, str(main.strokes.size()))
+	main.undo()
+	check("...Undo brings it back whole", main.strokes.size() == ns1)
+	# Tape measure: hook, pull out 1 m, trigger pins it (saved like any measurement).
+	main.grab_from_tray(hc, "tool:tape", "trigger")
+	hc.target = null
+	var tape_m0: int = main.measures.size()
+	hc.o = Vector3(70, 1.0, 70)
+	main.held_trigger_down(hc)
+	check("Tape: trigger hooks the end", hc.tool_state.has("hook"))
+	hc.o = Vector3(71, 1.0, 70)
+	main.held_frame(hc)
+	check("...pulling it out shows the length live", hc.tool_lbl != null and hc.tool_lbl.visible and hc.tool_lbl.get_child(0).text == main.L(1.0), hc.tool_lbl.get_child(0).text if hc.tool_lbl else "")
+	main.held_trigger_down(hc)
+	check("...trigger again pins a 1 m measurement", main.measures.size() == tape_m0 + 1 and absf(main.measures[-1].points[0].distance_to(main.measures[-1].points[1]) - 1.0) < 1e-4 and not hc.tool_state.has("hook"))
+	var tb = main.make_shape("box", {"x": 0.4, "y": 0.4, "z": 0.4}, Vector3(72, 0.2, 72), Quaternion.IDENTITY, "TapeBox")
+	hc.o = Vector3(72.21, 0.41, 72.21) + Vector3(0, 0, 0.1)
+	check("Tape: the hook snaps onto a corner within 3 cm", main.tape_tip(hc).kind == "snap" and main.tape_tip(hc).p.distance_to(Vector3(72.2, 0.4, 72.2)) < 1e-4, str(main.tape_tip(hc)))
+	main.held_trigger_down(hc)
+	main.held_grip_down(hc)
+	check("Tape: grip retracts it", not hc.tool_state.has("hook") and main.measures.size() == tape_m0 + 1)
+	# Cut gun: shoot the box into the gun, shoot it out somewhere else (same name).
+	main.grab_from_tray(hc, "tool:cutgun", "trigger")
+	var ns_c: int = main.shapes.size()
+	hc.shape_hit = {"shape": tb, "point": Vector3(72, 0.4, 72), "normal": Vector3.UP, "dist": 1.0}
+	main.held_trigger_down(hc)
+	check("Cut gun: the object goes into the gun", not (tb in main.shapes) and hc.load != null and hc.load_mesh != null)
+	hc.shape_hit = null
+	hc.target = {"point": Vector3(75, 0, 75), "normal": Vector3.UP, "dist": 2.0, "kind": "surface"}
+	main.held_trigger_down(hc)
+	var gun_moved = main.shapes[-1]
+	check("...trigger again: it lands where you aim, same name, gun empty", main.shapes.size() == ns_c and gun_moved.name == "TapeBox" and absf(gun_moved.node.position.x - 75) < 0.05 and hc.load == null, gun_moved.name)
+	hc.shape_hit = {"shape": gun_moved, "point": gun_moved.node.position, "normal": Vector3.UP, "dist": 1.0}
+	main.held_trigger_down(hc)
+	main.held_grip_down(hc)
+	check("Cut gun: grip puts it back where it was", gun_moved in main.shapes and hc.load == null)
+	# Copy gun: load once, fire two copies.
+	main.grab_from_tray(hc, "tool:copygun", "trigger")
+	main.held_trigger_down(hc)
+	hc.shape_hit = null
+	main.held_trigger_down(hc)
+	main.held_trigger_down(hc)
+	check("Copy gun: load once, every trigger fires a copy (original stays)", main.shapes.size() == ns_c + 2 and gun_moved in main.shapes and hc.load != null)
+	main.held_grip_down(hc)
+	check("...grip empties it", hc.load == null)
+	# Stick click puts the tool away.
+	var nb4 := {"high": false, "low": false, "trigger": false, "grip": false, "stick": false, "menu": false, "sx": 0.0, "sy": 0.0}
+	hc.btn = nb4.duplicate()
+	var sp4: Dictionary = nb4.duplicate()
+	sp4.stick = true
+	main.process_input(hc, sp4)
+	main.process_input(hc, nb4.duplicate())
+	check("Stick click puts the held tool away (no menu)", hc.tool == "" and hc.tool_mesh == null and not main.menu.is_open)
+	hc.btn = {}
+	hc.target = null
+	# Clear all takes the air drawings too; Undo brings them back.
+	var nsx: int = main.strokes.size()
+	main.on_button("clear")
+	check("Clear all removes drawings", main.strokes.size() < nsx)
+	main.undo()
+	check("...Undo brings them back", main.strokes.size() == nsx, str(main.strokes.size()))
 
 	# Export.
 	var res: Dictionary = main.export_all()

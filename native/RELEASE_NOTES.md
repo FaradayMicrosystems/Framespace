@@ -1,14 +1,27 @@
-# Framespace v0.43 (Quest 3 APK)
+# Framespace v0.44 (Quest 3 APK)
 
-**Install:** download `framespace.apk` below and sideload it over v0.42. Your saved rooms are kept.
+**Install:** download `framespace.apk` below and sideload it over v0.43. Your saved rooms are kept.
 
-- **New: Storage shed 3 x 4.5 m (roller door)** in Y / B > Structures. A faux storage locker, 3 m wide x 4.5 m deep x 2.5 m tall. The roller door is rolled up on the 3 m front (opening 2.5 m wide x 2.2 m high). It's hollow, so you can walk in and load pallets and boxes into it. The floor sits level with the ground (no slab, no step).
+**New: Tools you hold.** Y / B opens the objects menu, and its sidebar now starts with two tabs, **Tools** and **Custom**. Pick a tool and it goes in the hand you picked it with. **Stick click puts it away.**
 
-Everything from v0.42 is still in.
+- **Tape measure:** a wireframe tape. The hook sits 10 cm out and catches corners, edges and surfaces. Trigger hooks it, pull the tape out (the length shows live on the blade), trigger again (or let go after a pull) to pin it. Pinned measurements save with the room. Grip retracts.
+- **Cut gun:** aim at an object, trigger: it goes into the gun (a small copy sits on top so you know what's loaded). Trigger again where it should go. Grip puts it back where it was.
+- **Copy gun:** trigger loads a copy; every trigger after that fires another copy where you aim. Grip empties it.
+- **Pens: green, red, light blue, white, grey.** Hold trigger and a thick line trails from the tip and stays in the air. Stick up / down = thickness (3 to 30 mm). Drawings save with the room. Undo takes back the last stroke.
+- **Eraser:** hold trigger and rub through drawings (3 cm around the tip). Undo brings them back.
+- **Whiteboard** (1800 x 1200 mobile board, in the Tools tab): with a pen within 10 cm of either face, the stroke snaps flat onto the board, and moves with it.
+- **Tools tab** also holds everything from the stick-click Tools menu (Rotate/Move, Scale, Edit, Player move, Tape (point), Area, Volume, Cable run, Grid, Snap angle, Reset position, Show hidden) plus Box draw, Wall draw, Ceiling draw and Trace. The stick-click Tools menu still works when your hand is empty.
+- **Custom tab:** Save selected, Delete, Rename, then your saved objects. (The separate Free draw and Trace categories and the old Custom... and Save selected buttons are gone.)
+- Clear all also clears drawings (Undo brings them back).
+
+Everything from v0.43 is still in.
 
 ## Test on the headset
-1. Y / B > Structures: is "Storage shed 3 x 4.5 m (roller door)" there, after the site office donga?
-2. Spawn it: is the door on the narrow (3 m) end?
-3. Walk in through the door: is the inside empty, and does the floor match your real floor (no step up)?
-4. Drop a pallet inside: does it sit on the floor, not float?
-5. Tape-measure it: about 3.0 x 4.5 x 2.5 m outside?
+1. Y / B: does the sidebar start with Tools, then Custom?
+2. Tools > Green pen: draw a loop in the air. Thick, green, stays put? Stick up/down: thicker / thinner?
+3. Try every pen colour, then the Eraser through the middle of a line: does it cut it in two?
+4. Tools > Whiteboard, then write on it with a pen held close (within 10 cm). Does the writing go flat onto the board? Move the board: does the writing go with it?
+5. Close and reopen the app: are your drawings and the board writing still there?
+6. Tape measure: hook a table corner, pull to another corner, trigger. Does the hook catch the corner? Is the length right (check against a real tape)?
+7. Cut gun on a pallet, fire it somewhere else. Copy gun: load, fire 3 copies.
+8. Stick click with each tool: does it go away?
