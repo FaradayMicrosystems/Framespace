@@ -1,4 +1,6 @@
-name: Native Quest APK
+name: Framespace + Showcase apps
+# Every release holds two apps: Framespace (Quest, native/) and Framespace Showcase (Android phone, showcase/).
+# Each has its own version number: native/VERSION and showcase/VERSION. Bump either one to cut a new release.
 # Builds the native Quest 3 app (native/) with Godot, runs its headless self-test,
 # checks the APK manifest (boundaryless + passthrough), and uploads the APK.
 # On main it also refreshes the "native-latest" release so there is one stable download link.
@@ -7,9 +9,9 @@ on:
   push:
     branches: [main]
     tags: ['v*']          # a version tag also publishes a full GitHub Release (see native/VERSION)
-    paths: ['native/**', 'objects.csv', '.github/workflows/native.yml']
+    paths: ['native/**', 'showcase/**', 'vendor/**', 'objects.csv', '.github/workflows/native.yml']
   pull_request:
-    paths: ['native/**', 'objects.csv', '.github/workflows/native.yml']
+    paths: ['native/**', 'showcase/**', 'vendor/**', 'objects.csv', '.github/workflows/native.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -79,6 +81,26 @@ jobs:
           timeout 120 ~/godot-cache/godot --headless --path native -- --selftest 2>&1 | tee selftest.log
           if grep -E "SCRIPT ERROR|Parse Error|Failed to load script" selftest.log import.log; then echo "::error::GDScript errors"; exit 1; fi
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build Showcase (Android phone app)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q aapt apksigner zipalign dalvik-exchange libandroid-23-java
+          ./showcase/build.sh
+
+      - name: Test Showcase with the real headset app
+        run: |
+          npm install --no-audit --no-fund && npx playwright install --with-deps chromium
+          GODOT=~/godot-cache/godot node showcase/test/showcase.test.cjs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: framespace-showcase-apk
+          path: showcase/build/framespace-showcase.apk
+          retention-days: 30
+
       - name: Build APK
         env:
           GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ github.workspace }}/native/framespace-sideload.keystore
@@ -112,27 +134,31 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete native-latest --yes --cleanup-tag || true
-          gh release create native-latest native/build/framespace.apk \
-            --title "Framespace for Quest 3 (latest build)" --prerelease \
-            --notes "Sideload this APK onto a Quest 3 (developer mode). Built from ${GITHUB_SHA::7}. See native/README.md for steps."
+          gh release create native-latest native/build/framespace.apk showcase/build/framespace-showcase.apk \
+            --title "Framespace + Showcase (latest build)" --prerelease \
+            --notes "framespace.apk is for the Quest 3 (developer mode); framespace-showcase.apk is for an Android phone. Built from ${GITHUB_SHA::7}. See native/README.md for steps."
 
-      - name: Publish versioned release (native/VERSION, once per version)
-        # Bump native/VERSION (and version/name + version/code in export_presets.cfg) to cut a new release.
+      - name: Publish versioned release (both apps, once per pair of versions)
+        # Bump native/VERSION (and version/name + version/code in export_presets.cfg) and/or showcase/VERSION to cut a new release.
+        # Both apps are always attached, so every release is a matching pair.
         # A pushed v* tag does the same. The release is a full "latest" release, not a prerelease.
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then tag=${GITHUB_REF#refs/tags/}; else tag="v$(tr -d '[:space:]' < native/VERSION)"; fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then tag=${GITHUB_REF#refs/tags/}; else tag="v$(tr -d '[:space:]' < native/VERSION)-showcase-$(tr -d '[:space:]' < showcase/VERSION)"; fi
+          F=$(tr -d '[:space:]' < native/VERSION); S=$(tr -d '[:space:]' < showcase/VERSION)
           if [[ "$GITHUB_REF" == refs/heads/main ]] && gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag already exists; bump native/VERSION for a new one."; exit 0
+            echo "Release $tag already exists; bump native/VERSION or showcase/VERSION for a new one."; exit 0
           fi
-          cp native/build/framespace.apk "native/build/framespace-$tag.apk"
-          notes=native/RELEASE_NOTES.md
-          [ -f "$notes" ] || { echo "Framespace $tag for Quest 3. See native/README.md to sideload." > /tmp/notes.md; notes=/tmp/notes.md; }
+          cp native/build/framespace.apk "native/build/framespace-v$F.apk"
+          cp showcase/build/framespace-showcase.apk "showcase/build/framespace-showcase-v$S.apk"
+          notes=/tmp/notes.md
+          { cat native/RELEASE_NOTES.md; printf '\n---\n\n'; cat showcase/RELEASE_NOTES.md; } > "$notes"
           gh release delete "$tag" --yes || true
-          gh release create "$tag" native/build/framespace.apk "native/build/framespace-$tag.apk" \
-            --target "$GITHUB_SHA" --title "Framespace $tag" --notes-file "$notes" --latest
+          gh release create "$tag" native/build/framespace.apk "native/build/framespace-v$F.apk" \
+            showcase/build/framespace-showcase.apk "showcase/build/framespace-showcase-v$S.apk" \
+            --target "$GITHUB_SHA" --title "Framespace $F + Showcase $S" --notes-file "$notes" --latest
 
       - uses: actions/upload-artifact@v4
         if: always()

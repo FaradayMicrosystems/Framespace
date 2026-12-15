@@ -239,3 +239,6 @@ A rough, conventional estimate for the same scope by one experienced WebXR devel
 
 ## v0.44 (2026-12-15)
 - 19:05 (Brisbane) go: held tools in a new Tools tab (wireframe tape measure that hooks/snaps and pins measurements, cut gun, copy gun, 5 pens drawing thick strokes in the air, eraser, whiteboard that snaps pen strokes flat within 10 cm), Custom tab (save / rename / delete), drawings saved with the room. ETA given: 60 min. AI: design questions up front, code, 30 new self-tests (416/416), release.
+
+## v0.45 + Showcase 0.1 (2026-12-16)
+- 08:52 (Brisbane) go: Framespace Showcase, an Android companion app (rooms in AR, add / move small things, Box it for custom objects), and Wi-Fi sharing with the headset (Share to phone). Releases now hold both apps, each with its own version. ETA given: 90 min. AI: design, code, phone APK built without Android Studio, 14 new headset self-tests (429/429), 31 phone tests that run the real headset app and the phone app together. Not yet tried on a real phone.
