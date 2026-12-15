@@ -238,10 +238,12 @@ static func parse_objects(text: String) -> Array:
 		# mount: wall (sticks flat to a wall at any height) | ceiling (flush under the ceiling) |
 		# wallfloor (back flush to a wall, stands on the floor) | is-wall (a wall panel things mount onto)
 		var mt := String(row.get("mount", "")).to_lower()
-		if type == "box" and mt in ["wall", "ceiling", "wallfloor", "is-wall"]:
+		if type == "box" and mt in ["wall", "ceiling", "wallfloor", "is-wall", "board"]:
 			if not item.has("outline"):
 				item["outline"] = {}
-			if mt == "is-wall":
+			if mt == "board":
+				item.outline["board"] = true     # v0.44 whiteboard: pens snap onto its faces
+			elif mt == "is-wall":
 				item.outline["wall"] = true
 			else:
 				item.outline["mount"] = mt
@@ -388,6 +390,13 @@ class Ctrl:
 	var latch_x := true
 	var latch_y := true
 	var press_shape = null
+	var tool := ""                  # v0.44 held tool: tape | cutgun | copygun | pen:<colour> | eraser ("" = bare hand)
+	var tool_state := {}
+	var tool_mesh: MeshInstance3D
+	var tool_fx: MeshInstance3D     # tape blade (content space)
+	var tool_lbl: Node3D
+	var load = null                 # what a gun holds (clip item)
+	var load_mesh: MeshInstance3D
 
 
 # ---------------------------------------------------------------- state
@@ -1105,6 +1114,8 @@ func refresh_shape(s: Shape) -> void:
 			cv.points = pts
 			s.col.shape = cv
 	s.label.position = Vector3(0, sc.y / 2.0 + 0.09, 0)
+	if s.outline.get("board", false):
+		dress_board(s)
 	var lines := shape_lines(s.type, ("%s (pinned)" % s.name) if s.pinned else s.name, s.dims, s.outline)
 	if not (mount_of(s) in ["", "free"]):
 		lines.append(mount_text(s))
@@ -2058,12 +2069,20 @@ func free_draw_items() -> Array:
 func tray_count() -> int:
 	if tray_page == "custom":
 		return custom_objs.size()
+	if tray_cat == TOOLS_CAT:
+		return tools_tab_items().size()
 	return free_draw_items().size() if tray_cat in [FREE_CAT, TRACE_CAT] else cat_indices().size()
 
 
 func tray_items() -> Array:
 	if tray_cat in [FREE_CAT, TRACE_CAT]:
 		return free_draw_items()
+	if tray_cat == TOOLS_CAT:
+		var all := tools_tab_items()
+		var win := []
+		for j in _tray_window(all.size()):
+			win.append(all[j])
+		return win
 	var out := []
 	var idx := cat_indices()
 	for j in _tray_window(idx.size()):
@@ -2165,19 +2184,27 @@ func _build_tray() -> void:
 	if tray_page == "custom":
 		var t := "CUSTOM  ·  " + ("DELETE: tap one to delete it" if custom_remove else ("RENAME: tap one to rename it" if custom_rename else "tap one to place it"))
 		if custom_objs.is_empty():
-			t = "CUSTOM  ·  select something, then Save selected"
+			t = "CUSTOM  ·  build with Tools > Box draw / Trace, select it, then Save selected"
 		tray.build(t, [[rng, Color(0.6, 0.65, 0.7)]] if rng != "" else [], its, TRAY_COLS, 0.085)
 	else:
-		tray.build(tray_cat.to_upper() + ("  ·  pick a tool, it makes objects" if tray_cat in [FREE_CAT, TRACE_CAT] else "  ·  trigger one to place it"), [[rng, Color(0.6, 0.65, 0.7)]], its, TRAY_COLS, 0.085)
-	tray_side.build("MAKE  ·  CATEGORIES", [], side_items(), 2, 0.09)
+		var hint := "  ·  trigger one to place it"
+		if tray_cat in [FREE_CAT, TRACE_CAT]:
+			hint = "  ·  pick a tool, it makes objects"
+		elif tray_cat == TOOLS_CAT:
+			hint = "  ·  trigger one: it goes in that hand. Stick click puts it away"
+		tray.build(tray_cat.to_upper() + hint, [[rng, Color(0.6, 0.65, 0.7)]], its, TRAY_COLS, 0.085)
+	tray_side.build("TOOLS  ·  CUSTOM  ·  OBJECTS", [], side_items(), 2, 0.09)
 
 
 func side_items() -> Array:
 	var out := []
-	for cn in [FREE_CAT, TRACE_CAT] + categories():
+	# v0.44: Tools and Custom tabs first, then the object categories.
+	out.append({"id": "cat:" + TOOLS_CAT, "label": "Tools", "sub": "in your hand", "active": tray_page != "custom" and tray_cat == TOOLS_CAT, "color": C_YELLOW})
+	out.append({"id": "side:custom", "label": "Custom", "sub": "build · save · rename (%d saved)" % custom_objs.size(), "active": tray_page == "custom", "color": C_YELLOW})
+	for cn in categories():
+		if cn == TOOLS_CAT:
+			continue
 		out.append({"id": "cat:" + cn, "label": cn, "active": tray_page != "custom" and cn == tray_cat, "color": C_CYAN})
-	out.append({"id": "side:custom", "label": "Custom...", "sub": "%d saved" % custom_objs.size(), "active": tray_page == "custom"})
-	out.append({"id": "side:save", "label": "Save selected", "sub": selected.name if selected else "select one first", "enabled": selected != null})
 	return out
 
 
@@ -2201,6 +2228,7 @@ func scroll_tray(rows: int) -> void:
 func custom_items() -> Array:
 	# v0.35: Delete and Rename toggles sit at the top of the Custom page.
 	var out := [
+		{"id": "side:save", "label": "Save selected", "sub": selected.name if selected else "select one first", "color": C_YELLOW, "enabled": selected != null},
 		{"id": "cus:delete", "label": "Delete: ON" if custom_remove else "Delete", "sub": "tap a saved one" if custom_remove else "toggle", "color": Color("ff6b6b"), "active": custom_remove},
 		{"id": "cus:rename", "label": "Rename: ON" if custom_rename else "Rename", "sub": "tap a saved one" if custom_rename else "toggle", "color": C_CYAN, "active": custom_rename},
 	]
@@ -2446,8 +2474,14 @@ func on_button(id: String, c: Ctrl = null) -> void:
 				remove_shape(s)
 			for m in ms:
 				remove_measure(m)
+			var sn := strokes_snapshot()
+			for st in strokes.duplicate():
+				if st.board == null or st.board in ss:
+					remove_stroke(st)
 			clear_pending()
-			push_history(_restore_all.bind(ss, ms))
+			push_history(func():
+				_restore_all(ss, ms)
+				restore_strokes(sn))
 			set_status("Cleared (pinned objects stay). Undo brings everything back." if shapes.size() > 0 else "Cleared. Undo brings everything back.")
 			persist()
 		"grid":
@@ -2987,7 +3021,9 @@ func process_input(c: Ctrl, b: Dictionary) -> void:
 	c.last_t = now
 
 	# Stick click: Tools menu on that hand (both sticks together: fixed in front of you).
-	if down.call("stick") and c.drag == null:
+	if down.call("stick") and c.tool != "":
+		unequip(c)                  # v0.44: stick click puts the held tool away
+	elif down.call("stick") and c.drag == null:
 		var other: Ctrl = ctrls[0] if c == ctrls[1] else ctrls[1]
 		if menu.is_open and menu_kind == "tools" and menu_attach == other and now - other.stick_down_at < 0.4:
 			open_menu(c, true)
@@ -3033,6 +3069,8 @@ func process_input(c: Ctrl, b: Dictionary) -> void:
 		var tp2 := cursor_point(c, b.get("grip", false))
 		if pending.size() == 1 and now - c.stroke_t0 > 0.3 and tp2.distance_to(t0p) > 0.03:
 			add_pending_point(tp2)        # held and dragged: let go = the other end
+	if up.call("trigger") and c.tool != "":
+		held_trigger_up(c)
 	if up.call("trigger"):
 		c.press_shape = null
 		if mode in TIP_MODES:
@@ -3134,6 +3172,9 @@ func on_trigger_down(c: Ctrl, b: Dictionary) -> void:
 			if it2 != null and it2.get("enabled", true):
 				haptic(c, 0.4, 0.03)
 				run_tool(id)
+		return
+	if c.tool != "" and c.drag == null:
+		held_trigger_down(c)        # v0.44: the tool in that hand
 		return
 	if c.drag != null and c.drag.type == "move":
 		convert_to_free(c)          # grip + trigger: lift it
@@ -3238,6 +3279,9 @@ func grab_from_tray(c: Ctrl, id: String, release: String) -> void:
 	if id.begins_with("side:"):
 		run_side(c, id)          # Free draw tiles: the drawing tools
 		return
+	if id.begins_with("tool:") or id.begins_with("mode:"):
+		pick_tools_tab(c, id)    # v0.44 Tools tab
+		return
 	var s: Shape = null
 	var pt = null
 	if id.begins_with("obj:"):
@@ -3286,6 +3330,9 @@ func on_grip_down(c: Ctrl, b: Dictionary) -> void:
 	last_ctrl = c
 	if c.ui != null and c.ui.panel == tray:
 		grab_from_tray(c, c.ui.id, "grip")
+		return
+	if c.tool != "" and c.ui == null:
+		held_grip_down(c)
 		return
 	if mode in TIP_MODES and c.ui == null:
 		tip_grip(c)
@@ -4831,6 +4878,8 @@ func _process(delta: float) -> void:
 	for c in ctrls:
 		update_pointer(c, space)
 		process_input(c, read_buttons(c))
+		if c.tool != "":
+			held_frame(c)
 		var dr = c.drag
 		if dr != null:
 			match dr.type:
@@ -5323,6 +5372,10 @@ func _clear_content() -> void:
 		s.node.queue_free()
 	for ms in measures:
 		ms.node.queue_free()
+	for st in strokes:
+		if is_instance_valid(st.node):
+			st.node.queue_free()
+	strokes = []
 	shapes = []
 	measures = []
 	falling = []
@@ -5369,7 +5422,7 @@ func room_data() -> Dictionary:
 	return {"app": "Framespace", "build": BUILD, "id": room.get("id", ""), "name": room.get("name", ""),
 		"created": room.get("created", ""), "updated": _now_iso(),
 		"units": units, "grid": grid, "snap_angle": snap_angle, "counters": counters, "clipboard": _clip_data(),
-		"shapes": ss, "measurements": ms, "room": surf}
+		"shapes": ss, "measurements": ms, "drawings": strokes_data(), "room": surf}
 
 
 func _clip_data() -> Array:
@@ -5428,6 +5481,7 @@ func load_room(id: String) -> void:
 		for p in m.points:
 			pts.append(_v3(p))
 		create_measure(m.type, pts, m.name)
+	load_strokes(d.get("drawings", []))
 	var cn = d.get("counters", {})
 	for k in counters.keys():
 		counters[k] = int(cn.get(k, counters[k]))
@@ -5584,3 +5638,686 @@ func export_glb(data: Dictionary, path: String) -> bool:
 		err = doc.write_to_filesystem(st, path)
 	root.queue_free()
 	return err == OK
+
+
+# ================================================================ v0.44 held tools (Y / B > Tools)
+# Pick one in the Tools tab and it goes in that hand: a wireframe tape measure, a cut gun, a copy gun,
+# five pens, an eraser. Stick click puts it away. A whiteboard (Tools tab) catches pen strokes: within
+# 10 cm of its face they snap flat onto it and move with it. Drawings and tape measurements save with the room.
+const TOOLS_CAT := "Tools"
+const PEN_COLORS := {"green": Color("39d353"), "red": Color("ff3b3b"), "lightblue": Color("7fd4ff"), "white": Color("ffffff"), "grey": Color("9aa0a6")}
+const PEN_NAMES := {"green": "Green", "red": "Red", "lightblue": "Light blue", "white": "White", "grey": "Grey"}
+const PEN_ORDER := ["green", "red", "lightblue", "white", "grey"]
+const HELD_TIP := 0.10          # pens, eraser and the tape hook work 10 cm in front of the controller
+const PEN_STEP := 0.004         # a stroke point every 4 mm
+const PEN_WIDTHS := [0.003, 0.005, 0.008, 0.012, 0.016, 0.022, 0.03]
+const BOARD_SNAP := 0.10        # pen within 10 cm of a whiteboard face: the stroke goes flat onto the board
+const ERASER_R := 0.03
+const TAPE_REACH := 0.13        # the hook catches a real surface the pointer hits within 13 cm
+# Whiteboard writing area, as fractions of the object's box (must match the Whiteboard row in objects.csv).
+const BOARD_T := 10.0 / 600.0
+const BOARD_Y := [725.0 / 1900.0 - 0.5, 1875.0 / 1900.0 - 0.5]
+const BOARD_Z := [75.0 / 1900.0 - 0.5, 1825.0 / 1900.0 - 0.5]
+const HELD_HINTS := {
+	"tape": "Tape measure: the hook is 10 cm out and catches corners, edges and surfaces. Trigger hooks it, pull the tape out, trigger again (or let go after a pull) pins the measurement. Grip retracts. Stick click puts it away.",
+	"cutgun": "Cut gun: aim at an object and pull the trigger: it goes into the gun. Pull again where it should go. Grip puts it back where it was. Stick click puts the gun away.",
+	"copygun": "Copy gun: aim at an object and pull the trigger to load a copy. Every trigger after that fires another copy where you aim. Grip empties it. Stick click puts the gun away.",
+	"eraser": "Eraser: hold trigger and rub through drawings (3 cm around the tip). Undo brings them back. Stick click puts it away.",
+}
+var strokes: Array = []         # [{color, w, pts, board: Shape or null, node}] pts are content-local (board-local on a board)
+var pen_w := 0.008
+
+
+func held_items() -> Array:
+	var out := []
+	var held := {}
+	for k in ctrls:
+		if k.tool != "":
+			held[k.tool] = true
+	var add := func(id: String, label: String, sub: String, col: Color) -> void:
+		out.append({"id": "tool:" + id, "label": label + (": IN HAND" if held.has(id) else ""), "sub": sub, "color": col, "active": held.has(id)})
+	add.call("tape", "Tape measure", "hook it, pull it out", C_YELLOW)
+	add.call("cutgun", "Cut gun", "shoot to cut, shoot to paste", Color("ff6b6b"))
+	add.call("copygun", "Copy gun", "load once, fire copies", C_CYAN)
+	for pc in PEN_ORDER:
+		add.call("pen:" + pc, PEN_NAMES[pc] + " pen", "draws in the air", PEN_COLORS[pc])
+	add.call("eraser", "Eraser", "rub out drawings", Color("ffb3e6"))
+	return out
+
+
+## Everything in the Tools tab: held tools, Tools objects (whiteboard), modes, drawing tools, settings toggles.
+func tools_tab_items() -> Array:
+	var out := held_items()
+	for i in PALETTE.size():
+		if PALETTE[i].get("cat", "") == TOOLS_CAT:
+			out.append({"id": "obj:%d" % i, "label": PALETTE[i].label, "sub": "place it, write on it", "color": Color.WHITE})
+	for id in ["select", "scale", "edit", "playermove", "tape", "area", "volume", "cable"]:
+		out.append({"id": "mode:" + id, "label": "Tape (point)" if id == "tape" else button_text(id), "sub": "pointer tool", "color": C_YELLOW if id in MEASURE_TOOLS else Color.WHITE, "active": id == mode})
+	for d in [["side:box", "boxdraw", "Box draw"], ["side:wall", "walldraw", "Wall draw"], ["side:ceil", "ceildraw", "Ceiling draw"], ["side:trace", "trace", "Trace"]]:
+		var on: bool = mode == d[1]
+		out.append({"id": d[0], "label": d[2] + (": ON" if on else ""), "sub": "tap to turn off" if on else "draw objects", "color": C_YELLOW, "active": on})
+	for id in ["grid", "snapangle", "resetpos", "showhidden"]:
+		out.append({"id": "mode:" + id, "label": button_text(id), "color": Color(0.6, 0.8, 1.0), "active": id == "showhidden" and show_hidden})
+	return out
+
+
+func pick_tools_tab(c: Ctrl, id: String) -> void:
+	if id.begins_with("tool:"):
+		equip(c, id.substr(5))
+		close_tray()
+		return
+	var m := id.substr(5)
+	if m in ["grid", "snapangle", "showhidden"]:
+		on_button(m, c)
+		refresh_tray()
+		return
+	unequip(c, false)
+	on_button(m, c)
+	close_tray()
+
+
+func equip(c: Ctrl, t: String) -> void:
+	unequip(c, false)
+	if mode != "select":
+		set_tool("select", false)
+	c.tool = t
+	c.tool_state = {}
+	c.tool_mesh = MeshInstance3D.new()
+	c.tool_mesh.mesh = _held_mesh(t)
+	c.tool_mesh.material_override = _unlit(held_color(t))
+	c.node.add_child(c.tool_mesh)
+	if t.begins_with("pen:"):
+		set_status("%s pen: hold trigger to draw, it stays in the air. Near a whiteboard (10 cm) it goes flat onto the board. Stick up/down = thickness (%d mm). Stick click puts it away." % [PEN_NAMES[t.substr(4)], roundi(pen_w * 1000)])
+	else:
+		set_status(HELD_HINTS.get(t, ""))
+	haptic(c, 0.5, 0.04)
+
+
+func unequip(c: Ctrl, announce := true) -> void:
+	if c.tool == "":
+		return
+	var was := c.tool
+	if was == "cutgun" and c.load != null and c.load.has("shape"):
+		_gun_return(c)
+	if c.tool_state.get("drawing", false):
+		pen_up(c)
+	if c.tool_state.get("erasing", false):
+		eraser_up(c)
+	c.tool = ""
+	c.tool_state = {}
+	c.load = null
+	for n in [c.tool_mesh, c.load_mesh, c.tool_fx, c.tool_lbl]:
+		if n != null and is_instance_valid(n):
+			n.queue_free()
+	c.tool_mesh = null
+	c.load_mesh = null
+	c.tool_fx = null
+	c.tool_lbl = null
+	if announce:
+		set_status("Put the %s away. Rotate/Move." % held_name(was))
+		haptic(c, 0.3, 0.02)
+
+
+func held_name(t: String) -> String:
+	if t.begins_with("pen:"):
+		return PEN_NAMES.get(t.substr(4), "") + " pen"
+	return {"tape": "tape measure", "cutgun": "cut gun", "copygun": "copy gun", "eraser": "eraser"}.get(t, t)
+
+
+func held_color(t: String) -> Color:
+	if t.begins_with("pen:"):
+		return PEN_COLORS.get(t.substr(4), Color.WHITE)
+	return {"tape": C_YELLOW, "cutgun": Color("ff6b6b"), "copygun": C_CYAN, "eraser": Color("ffb3e6")}.get(t, Color.WHITE)
+
+
+## Wireframe of the tool, in controller space (-Z forward, Y up).
+func _held_mesh(t: String) -> ArrayMesh:
+	var v := PackedVector3Array()
+	var box := func(c0: Vector3, h: Vector3) -> void:
+		for e in _BOX_EDGES:
+			v.append_array([c0 + h * e[0], c0 + h * e[1]])
+	if t.begins_with("pen:"):
+		var r := 0.0075
+		for k in 6:
+			var a := k * TAU / 6.0
+			var a2 := (k + 1) * TAU / 6.0
+			var p := Vector3(cos(a) * r, sin(a) * r, 0.0)
+			var p2 := Vector3(cos(a2) * r, sin(a2) * r, 0.0)
+			v.append_array([p + Vector3(0, 0, 0.05), p + Vector3(0, 0, -0.07)])          # barrel
+			v.append_array([p + Vector3(0, 0, -0.07), Vector3(0, 0, -HELD_TIP)])         # cone to the tip
+			for z in [0.05, -0.04, -0.07]:
+				v.append_array([p + Vector3(0, 0, z), p2 + Vector3(0, 0, z)])
+	elif t == "eraser":
+		box.call(Vector3(0, 0, -0.065), Vector3(0.025, 0.013, 0.035))
+		_circle_pts(v, func(a): return Vector3(cos(a) * ERASER_R, sin(a) * ERASER_R, -HELD_TIP), 24)
+	elif t == "tape":
+		box.call(Vector3(0, 0, -0.03), Vector3(0.018, 0.035, 0.035))
+		for x in [-0.018, 0.018]:
+			_circle_pts(v, func(a): return Vector3(x, cos(a) * 0.022, -0.03 + sin(a) * 0.022), 20)
+		v.append_array([Vector3(0, -0.03, -0.065), Vector3(0, -0.03, -HELD_TIP)])           # blade stub
+		v.append_array([Vector3(-0.01, -0.03, -HELD_TIP), Vector3(0.01, -0.03, -HELD_TIP)])  # hook
+		v.append_array([Vector3(0, -0.03, -HELD_TIP), Vector3(0, 0.0, -HELD_TIP)])
+	else:  # guns
+		box.call(Vector3(0, 0, -0.07), Vector3(0.014, 0.016, 0.075))          # barrel
+		box.call(Vector3(0, -0.045, 0.02), Vector3(0.012, 0.035, 0.014))      # grip
+		_circle_pts(v, func(a): return Vector3(cos(a) * 0.011, sin(a) * 0.011, -0.145), 16)
+		v.append_array([Vector3(0, -0.016, -0.02), Vector3(0, -0.035, -0.03)])   # trigger
+	return _lines_mesh(v)
+
+
+func held_tip(c: Ctrl) -> Vector3:
+	return c.o + c.d * HELD_TIP
+
+
+## Called every frame for a hand holding a tool.
+func held_frame(c: Ctrl) -> void:
+	var b: Dictionary = c.btn
+	if c.ui != null:
+		return
+	if c.tool == "tape" or c.tool == "eraser" or c.tool.begins_with("pen:"):
+		c.ray.visible = false
+		c.reticle.visible = false
+	if c.tool == "tape":
+		tape_frame(c)
+	elif c.tool.begins_with("pen:"):
+		var sy: float = b.get("sy", 0.0)
+		if absf(sy) < 0.3:
+			c.latch_y = false
+		elif not c.latch_y and absf(sy) > 0.7:
+			c.latch_y = true
+			var i := PEN_WIDTHS.find(pen_w)
+			i = clampi((i if i >= 0 else 2) + (1 if sy > 0 else -1), 0, PEN_WIDTHS.size() - 1)
+			pen_w = PEN_WIDTHS[i]
+			set_status("Pen thickness %d mm." % roundi(pen_w * 1000))
+			haptic(c, 0.2, 0.015)
+		if c.tool_state.get("drawing", false):
+			pen_hold(c)
+	elif c.tool == "eraser" and c.tool_state.get("erasing", false):
+		eraser_hold(c)
+
+
+func held_trigger_down(c: Ctrl) -> void:
+	last_ctrl = c
+	match c.tool:
+		"tape": tape_trigger(c)
+		"cutgun", "copygun": gun_fire(c)
+		"eraser": eraser_down(c)
+		_:
+			if c.tool.begins_with("pen:"):
+				pen_down(c)
+
+
+func held_trigger_up(c: Ctrl) -> void:
+	if c.tool == "tape":
+		var st: Dictionary = c.tool_state
+		if st.has("hook") and Time.get_ticks_msec() / 1000.0 - float(st.get("t0", 0.0)) > 0.35:
+			var e := tape_tip(c)
+			if e.p.distance_to(st.hook) > 0.03:
+				tape_finish(c, e.p)
+	elif c.tool.begins_with("pen:"):
+		pen_up(c)
+	elif c.tool == "eraser":
+		eraser_up(c)
+
+
+func held_grip_down(c: Ctrl) -> void:
+	match c.tool:
+		"tape":
+			if c.tool_state.has("hook"):
+				c.tool_state.erase("hook")
+				set_status("Tape retracted.")
+				haptic(c, 0.3, 0.05)
+		"cutgun":
+			if c.load != null:
+				_gun_return(c)
+		"copygun":
+			if c.load != null:
+				c.load = null
+				_gun_preview(c)
+				set_status("Copy gun emptied.")
+
+
+# ---------------------------------------------------------------- tape measure (held)
+## The hook / tape end: 10 cm out, snapping to corners and points within 3 cm, or onto a surface the pointer
+## hits within reach. {p, kind}
+func tape_tip(c: Ctrl) -> Dictionary:
+	var p := held_tip(c)
+	var sp = snap_point(p)
+	if sp != null and p.distance_to(sp) < TIP_SNAP:
+		return {"p": sp, "kind": "snap"}
+	if c.target != null and float(c.target.dist) <= TAPE_REACH:
+		return {"p": c.target.point, "kind": "surface"}
+	return {"p": p, "kind": "free"}
+
+
+func tape_trigger(c: Ctrl) -> void:
+	var e := tape_tip(c)
+	if not c.tool_state.has("hook"):
+		c.tool_state["hook"] = e.p
+		c.tool_state["t0"] = Time.get_ticks_msec() / 1000.0
+		haptic(c, 0.5, 0.03)
+		set_status("Hooked%s. Pull the tape out; trigger again to pin it." % (" on a corner" if e.kind == "snap" else (" on a surface" if e.kind == "surface" else "")))
+	else:
+		tape_finish(c, e.p)
+
+
+func tape_finish(c: Ctrl, p: Vector3) -> void:
+	var a: Vector3 = c.tool_state.hook
+	c.tool_state.erase("hook")
+	if a.distance_to(p) < 0.005:
+		set_status("Too short to pin. Hook it again.")
+		return
+	var m := create_measure("line", [a, p])
+	if m == null:
+		return
+	push_history(func(): remove_measure(m))
+	haptic(c, 0.6, 0.05)
+	set_status("Pinned %s: %s. It stays with the room." % [m.name, L(a.distance_to(p))])
+	persist()
+
+
+func tape_frame(c: Ctrl) -> void:
+	if c.tool_fx == null:
+		c.tool_fx = MeshInstance3D.new()
+		c.tool_fx.material_override = _unlit(C_YELLOW, true)
+		content.add_child(c.tool_fx)
+		c.tool_lbl = make_label(C_YELLOW, 2)
+		content.add_child(c.tool_lbl)
+	var e := tape_tip(c)
+	if not c.tool_state.has("hook"):
+		# Just the snap marker where the hook would catch.
+		c.tool_fx.mesh = _tube_mesh([e.p, e.p + Vector3(0, 0.002, 0)], 0.012 if e.kind != "free" else 0.006)
+		c.tool_fx.visible = true
+		c.tool_lbl.visible = false
+		return
+	var a: Vector3 = c.tool_state.hook
+	c.tool_fx.mesh = _ribbon_tape(a, e.p)
+	c.tool_fx.visible = true
+	c.tool_lbl.visible = true
+	c.tool_lbl.position = (a + e.p) / 2.0 + Vector3(0, 0.04, 0)
+	var dv: Vector3 = e.p - a
+	set_label(c.tool_lbl, [L(dv.length()), "level %s · up %s" % [L(Vector2(dv.x, dv.z).length()), L(absf(dv.y))]])
+
+
+## The tape blade: a flat yellow band from the hook to your hand, with a tick every 10 cm.
+func _ribbon_tape(a: Vector3, b: Vector3) -> ArrayMesh:
+	var d := b - a
+	var n := d.length()
+	if n < 0.001:
+		return _tube_mesh([a, a + Vector3(0, 0.002, 0)], 0.01)
+	var t := d / n
+	var side := t.cross(Vector3.UP if absf(t.y) < 0.9 else Vector3.RIGHT).normalized() * 0.0095
+	var v := PackedVector3Array([a - side, b - side, a + side, b + side, a - side, a + side, b - side, b + side])
+	var i := 1
+	while i * 0.1 < n:
+		var p := a + t * (i * 0.1)
+		var tick := 1.6 if i % 5 == 0 else 1.0
+		v.append_array([p - side * tick, p + side * tick])
+		i += 1
+	return _lines_mesh(v)
+
+
+# ---------------------------------------------------------------- cut gun / copy gun
+func gun_fire(c: Ctrl) -> void:
+	var cut: bool = c.tool == "cutgun"
+	if c.load == null:
+		if c.shape_hit == null:
+			set_status("Aim the gun at an object first.")
+			return
+		var s: Shape = c.shape_hit.shape
+		if refuse_pinned(c, s):
+			return
+		c.load = clip_item(s)
+		if cut:
+			c.load["shape"] = s
+			c.load["pos"] = s.node.position
+			remove_shape(s)
+			push_history(func(): restore_shape(s))
+			persist()
+			set_status("%s is in the cut gun. Aim where it should go and pull the trigger. Grip puts it back." % s.name)
+		else:
+			set_status("Copy gun loaded with %s. Every trigger fires a copy where you aim. Grip empties it." % s.name)
+		haptic(c, 0.7, 0.06)
+		_gun_preview(c)
+		return
+	var p: Vector3 = c.target.point if c.target != null else c.o + c.d * 0.8
+	var it: Dictionary = c.load
+	if cut:
+		var old: Shape = it.shape
+		var ns := make_shape(it.type, it.dims, p, it.rot, old.name, it.get("outline"), it.get("orig"))
+		ns.node.position.y += half_height(ns)
+		settle(ns)
+		_move_board_strokes(old, ns)
+		select(ns)
+		push_history(func(): remove_shape(ns))
+		c.load = null
+		set_status("Pasted %s." % ns.name)
+		persist()
+	else:
+		paste_at(p, it)
+	haptic(c, 0.8, 0.06)
+	_gun_preview(c)
+
+
+## Cut gun: put what's in it back exactly where it came from.
+func _gun_return(c: Ctrl) -> void:
+	var s: Shape = c.load.shape
+	c.load = null
+	if not (s in shapes):
+		restore_shape(s)
+		push_history(func(): remove_shape(s))
+		persist()
+	set_status("Put %s back where it was." % s.name)
+	_gun_preview(c)
+
+
+## A board's writing goes with it when the cut gun moves it.
+func _move_board_strokes(old: Shape, ns: Shape) -> void:
+	for st in strokes:
+		if st.board == old:
+			st.board = ns
+			if st.node.get_parent():
+				st.node.get_parent().remove_child(st.node)
+			ns.node.add_child(st.node)
+
+
+## The loaded object, shrunk to fit on top of the gun.
+func _gun_preview(c: Ctrl) -> void:
+	if c.load_mesh != null and is_instance_valid(c.load_mesh):
+		c.load_mesh.queue_free()
+	c.load_mesh = null
+	if c.load == null:
+		return
+	var it: Dictionary = c.load
+	var mi := MeshInstance3D.new()
+	var geo: bool = it.type == "box" and it.get("outline") is Dictionary and not (it.outline.get("parts", []).is_empty() and it.outline.get("pts", []).is_empty() and it.outline.get("poly", []).is_empty() and it.outline.get("mesh", {}).is_empty())
+	mi.mesh = outline_mesh(it.outline) if geo else unit_wire[it.type]
+	mi.material_override = _unlit(COLORS[it.type])
+	var sc := scale_of(it.type, it.dims)
+	var big := maxf(sc.x, maxf(sc.y, sc.z))
+	mi.scale = sc * (0.07 / maxf(big, 0.001))
+	mi.position = Vector3(0, 0.055, -0.07)
+	c.node.add_child(mi)
+	c.load_mesh = mi
+
+
+# ---------------------------------------------------------------- pens, whiteboard
+## Nearest whiteboard face within 10 cm of p (content-local): {s, local} with local already flat on the board.
+func board_at(p: Vector3):
+	var best = null
+	var best_d := INF
+	for s: Shape in shapes:
+		if not s.outline.get("board", false) or s.hidden:
+			continue
+		var sc := scale_of(s.type, s.dims)
+		var lp: Vector3 = s.node.transform.affine_inverse() * p
+		var t := BOARD_T * sc.x
+		var gap := absf(lp.x) - t
+		var y0: float = BOARD_Y[0] * sc.y
+		var y1: float = BOARD_Y[1] * sc.y
+		var z0: float = BOARD_Z[0] * sc.z
+		var z1: float = BOARD_Z[1] * sc.z
+		if gap > BOARD_SNAP or lp.y < y0 - 0.02 or lp.y > y1 + 0.02 or lp.z < z0 - 0.02 or lp.z > z1 + 0.02:
+			continue
+		if gap < best_d:
+			best_d = gap
+			var side := 1.0 if lp.x >= 0.0 else -1.0
+			best = {"s": s, "local": Vector3(side * (t + 0.0015), clampf(lp.y, y0, y1), clampf(lp.z, z0, z1))}
+	return best
+
+
+func pen_down(c: Ctrl) -> void:
+	c.tool_state["drawing"] = true
+	c.tool_state["made"] = []
+	c.tool_state.erase("cur")
+	pen_hold(c)
+	haptic(c, 0.3, 0.02)
+
+
+func pen_hold(c: Ctrl) -> void:
+	var p := held_tip(c)
+	var bh = board_at(p)
+	var board: Shape = bh.s if bh != null else null
+	var q: Vector3 = bh.local if bh != null else p
+	var cur = c.tool_state.get("cur")
+	if cur == null or cur.board != board:
+		cur = new_stroke(c.tool.substr(4), pen_w, [q], board)
+		c.tool_state["cur"] = cur
+		c.tool_state.made.append(cur)
+		return
+	if q.distance_to(cur.pts[-1]) >= PEN_STEP:
+		cur.pts.append(q)
+		build_stroke(cur)
+
+
+func pen_up(c: Ctrl) -> void:
+	if not c.tool_state.get("drawing", false):
+		return
+	c.tool_state["drawing"] = false
+	var made: Array = c.tool_state.get("made", [])
+	c.tool_state["made"] = []
+	c.tool_state.erase("cur")
+	if made.is_empty():
+		return
+	push_history(func():
+		for st in made:
+			remove_stroke(st))
+	var on_board := made.any(func(x): return x.board != null)
+	set_status("Drawn%s. Undo takes it back." % (" on the whiteboard" if on_board else ""))
+	persist()
+
+
+func new_stroke(color: String, w: float, pts: Array, board: Shape = null) -> Dictionary:
+	var st := {"color": color, "w": w, "pts": pts.duplicate(), "board": board, "node": MeshInstance3D.new()}
+	var m := _unlit(PEN_COLORS.get(color, Color.WHITE))
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	st.node.material_override = m
+	build_stroke(st)
+	restore_stroke(st)
+	return st
+
+
+func build_stroke(st: Dictionary) -> void:
+	var pts: Array = st.pts
+	if pts.size() == 1:
+		pts = [pts[0], pts[0] + (Vector3(0, 0.0005, 0) if st.board == null else Vector3(0, 0.0005, 0))]
+	st.node.mesh = _flat_stroke_mesh(pts, st.w, Vector3(signf(pts[0].x) if pts[0].x != 0.0 else 1.0, 0, 0)) if st.board != null else _tube_mesh(pts, st.w)
+
+
+func remove_stroke(st: Dictionary) -> void:
+	if st.node.get_parent():
+		st.node.get_parent().remove_child(st.node)
+	strokes.erase(st)
+
+
+func restore_stroke(st: Dictionary) -> void:
+	if st.node.get_parent() == null:
+		(st.board.node if st.board != null else content).add_child(st.node)
+	if not (st in strokes):
+		strokes.append(st)
+
+
+func strokes_snapshot() -> Array:
+	var out := []
+	for st in strokes:
+		out.append([st, st.pts.duplicate()])
+	return out
+
+
+func restore_strokes(snap: Array) -> void:
+	for st in strokes.duplicate():
+		remove_stroke(st)
+	for e in snap:
+		e[0].pts = e[1].duplicate()
+		build_stroke(e[0])
+		restore_stroke(e[0])
+
+
+## A round-ish tube along the points (6 sides), width w.
+func _tube_mesh(pts: Array, w: float) -> ArrayMesh:
+	var am := ArrayMesh.new()
+	if pts.size() < 2:
+		return am
+	var r := w / 2.0
+	var vs := PackedVector3Array()
+	var idx := PackedInt32Array()
+	var sides := 6
+	var prev_n := Vector3.ZERO
+	for i in pts.size():
+		var a: Vector3 = pts[maxi(0, i - 1)]
+		var b: Vector3 = pts[mini(pts.size() - 1, i + 1)]
+		var t := (b - a).normalized()
+		if t == Vector3.ZERO:
+			t = Vector3.FORWARD
+		var n := prev_n - t * prev_n.dot(t) if prev_n != Vector3.ZERO else t.cross(Vector3.UP if absf(t.y) < 0.9 else Vector3.RIGHT)
+		if n.length() < 1e-5:
+			n = t.cross(Vector3.RIGHT)
+		n = n.normalized()
+		prev_n = n
+		var bn := t.cross(n)
+		for k in sides:
+			var ang := k * TAU / sides
+			vs.append(pts[i] + (n * cos(ang) + bn * sin(ang)) * r)
+	for i in pts.size() - 1:
+		for k in sides:
+			var a0 := i * sides + k
+			var a1 := i * sides + (k + 1) % sides
+			var b0 := a0 + sides
+			var b1 := a1 + sides
+			idx.append_array([a0, b0, a1, a1, b0, b1])
+	# end caps
+	vs.append(pts[0])
+	vs.append(pts[-1])
+	var c0 := vs.size() - 2
+	var c1 := vs.size() - 1
+	var last := (pts.size() - 1) * sides
+	for k in sides:
+		idx.append_array([c0, k, (k + 1) % sides, c1, last + (k + 1) % sides, last + k])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = vs
+	arr[Mesh.ARRAY_INDEX] = idx
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return am
+
+
+## A flat band lying on a board face (normal nrm), width w.
+func _flat_stroke_mesh(pts: Array, w: float, nrm: Vector3) -> ArrayMesh:
+	var am := ArrayMesh.new()
+	if pts.size() < 2:
+		return am
+	var vs := PackedVector3Array()
+	var idx := PackedInt32Array()
+	for i in pts.size():
+		var a: Vector3 = pts[maxi(0, i - 1)]
+		var b: Vector3 = pts[mini(pts.size() - 1, i + 1)]
+		var t := (b - a).normalized()
+		var s := nrm.cross(t).normalized() * (w / 2.0)
+		if s == Vector3.ZERO:
+			s = Vector3(0, w / 2.0, 0)
+		vs.append_array([pts[i] - s, pts[i] + s])
+	for i in pts.size() - 1:
+		var k := i * 2
+		idx.append_array([k, k + 2, k + 1, k + 1, k + 2, k + 3])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = vs
+	arr[Mesh.ARRAY_INDEX] = idx
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return am
+
+
+## The board itself: a white writing surface on both faces (inside the frame).
+func dress_board(s: Shape) -> void:
+	var face: MeshInstance3D = s.node.get_node_or_null("BoardFace")
+	if face == null:
+		face = MeshInstance3D.new()
+		face.name = "BoardFace"
+		face.mesh = BoxMesh.new()
+		var m := _unlit(Color(0.93, 0.94, 0.95, 0.9))
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		face.material_override = m
+		s.node.add_child(face)
+	var sc := scale_of(s.type, s.dims)
+	(face.mesh as BoxMesh).size = Vector3(BOARD_T * 2.0 * sc.x, (BOARD_Y[1] - BOARD_Y[0]) * sc.y, (BOARD_Z[1] - BOARD_Z[0]) * sc.z)
+	face.position = Vector3(0, (BOARD_Y[0] + BOARD_Y[1]) / 2.0 * sc.y, (BOARD_Z[0] + BOARD_Z[1]) / 2.0 * sc.z)
+
+
+# ---------------------------------------------------------------- eraser
+func eraser_down(c: Ctrl) -> void:
+	c.tool_state["erasing"] = true
+	c.tool_state["snap"] = strokes_snapshot()
+	c.tool_state["changed"] = false
+	eraser_hold(c)
+
+
+func eraser_hold(c: Ctrl) -> void:
+	var p := held_tip(c)
+	for st in strokes.duplicate():
+		if st.board != null and not (st.board in shapes):
+			continue
+		var xf: Transform3D = st.board.node.transform if st.board != null else Transform3D.IDENTITY
+		var segs := []
+		var seg := []
+		var hit := false
+		for q in st.pts:
+			if (xf * q).distance_to(p) <= ERASER_R:
+				hit = true
+				if seg.size():
+					segs.append(seg)
+				seg = []
+			else:
+				seg.append(q)
+		if not hit:
+			continue
+		if seg.size():
+			segs.append(seg)
+		remove_stroke(st)
+		c.tool_state["changed"] = true
+		for sg in segs:
+			if sg.size() >= 2:
+				new_stroke(st.color, st.w, sg, st.board)
+	if c.tool_state.get("changed", false):
+		haptic(c, 0.15, 0.01)
+
+
+func eraser_up(c: Ctrl) -> void:
+	if not c.tool_state.get("erasing", false):
+		return
+	c.tool_state["erasing"] = false
+	if c.tool_state.get("changed", false):
+		var snap: Array = c.tool_state.snap
+		push_history(func(): restore_strokes(snap))
+		set_status("Erased. Undo brings it back.")
+		persist()
+	c.tool_state.erase("snap")
+
+
+# ---------------------------------------------------------------- saving drawings
+func strokes_data() -> Array:
+	var out := []
+	for st in strokes:
+		if st.board != null and not (st.board in shapes):
+			continue
+		var pts := []
+		for q in st.pts:
+			pts.append([q.x, q.y, q.z])
+		out.append({"color": st.color, "width": st.w, "points": pts, "board": st.board.name if st.board != null else ""})
+	return out
+
+
+func load_strokes(arr: Array) -> void:
+	for d in arr:
+		var board: Shape = null
+		var bn: String = d.get("board", "")
+		if bn != "":
+			for s: Shape in shapes:
+				if s.name == bn and s.outline.get("board", false):
+					board = s
+			if board == null:
+				continue
+		var pts := []
+		for q in d.get("points", []):
+			pts.append(_v3(q))
+		if pts.size():
+			new_stroke(String(d.get("color", "white")), float(d.get("width", 0.008)), pts, board)

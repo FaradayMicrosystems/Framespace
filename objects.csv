@@ -12,7 +12,7 @@
 #   An object with any s: or c: parts is HOLLOW: only those parts are solid, so you can walk in and load it (containers, van load bed).
 #   An object with parts but no outline is drawn only from its parts. It still measures and scales as its outer box.
 # Categories: a line "#= Name" starts a category in the objects menu; objects below it belong to it.
-# mount (optional): wall = sticks flat to a wall at any height | ceiling = flush under the ceiling | wallfloor = back to a wall; stands on the floor | is-wall = a wall panel things mount onto.
+# mount (optional): wall = sticks flat to a wall at any height | ceiling = flush under the ceiling | wallfloor = back to a wall; stands on the floor | is-wall = a wall panel things mount onto. | board = a whiteboard (pens snap onto it).
 #   For wall things width_mm is the depth out from the wall and parts z is measured from the wall (back).
 # hitch (optional): tow points and couplings, "kind:x/y" in mm (x back from the front, y up), space-separated.
 #   tow = tow bar ball on a vehicle | ball = a trailer's coupling (snaps onto a tow) | fifth = fifth wheel | pin = a semi-trailer's kingpin (snaps onto a fifth).
@@ -184,3 +184,6 @@ Gaming chair,box,700,700,1350,,Racing-style gaming chair: 5-star base; armrests;
 Standing desk 117 cm,box,1500,750,1170,,Sit-stand desk set to 1170 mm; 1500 x 750 top; dual motor legs,,,,b:0/1145/0/1500/750/25 b:150/0/50/60/650/30 b:150/30/330/60/90/830 b:158/300/338/44/74/835 l:150/1145/80/210/1145/670 b:1290/0/50/60/650/30 b:1290/30/330/60/90/830 b:1298/300/338/44/74/835 l:1290/1145/80/1350/1145/670 b:210/1070/350/1080/50/60 b:250/1130/-2/120/2/30,
 Standing desk 80 cm,box,1500,750,800,,Sit-stand desk set to 800 mm; 1500 x 750 top; dual motor legs,,,,b:0/775/0/1500/750/25 b:150/0/50/60/650/30 b:150/30/330/60/90/460 b:158/300/338/44/74/465 l:150/775/80/210/775/670 b:1290/0/50/60/650/30 b:1290/30/330/60/90/460 b:1298/300/338/44/74/465 l:1290/775/80/1350/775/670 b:210/700/350/1080/50/60 b:250/760/-2/120/2/30,
 Monitor 32 in,box,714,220,560,,32 in 16:9 monitor on its stand: screen 708 x 398; panel 714 x 420 x 45,,,,b:0/140/90/714/45/420 l:12/152/89/702/152/89 l:702/152/89/702/548/89 l:702/548/89/12/548/89 l:12/548/89/12/152/89 b:237/260/135/240/40/200 b:327/20/160/60/30/300 b:217/0/20/280/200/20 b:337/150/88/40/2/8,
+#= Tools
+# Whiteboard: keep the board at x 290-310, y 700-1900, z 50-1850 (frame 25) in a 600 x 1900 x 1900 box: the app's pen snapping uses those sizes.
+Whiteboard 1800 x 1200 (mobile),box,600,1900,1900,,Mobile whiteboard on castors: 1800 x 1200 board both sides; marker tray. Write on it with the pens (within 10 cm the strokes snap flat onto it),,,,s:290/700/50/20/1800/1200 b:285/700/50/30/25/1200 b:285/700/1825/30/25/1200 b:285/700/50/30/1800/25 b:285/1875/50/30/1800/25 b:240/680/350/50/1200/20 b:290/60/0/20/40/1840 b:290/60/1860/20/40/1840 b:0/60/0/600/40/30 b:0/60/1860/600/40/30 b:290/400/40/20/1820/30 b:10/0/5/60/30/60 b:530/0/5/60/30/60 b:10/0/1865/60/30/60 b:530/0/1865/60/30/60,board,
