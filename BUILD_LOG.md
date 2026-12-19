@@ -254,3 +254,6 @@ A rough, conventional estimate for the same scope by one experienced WebXR devel
 
 ## v0.49 (2026-12-19)
 - 20:30–20:35 (Brisbane), by voice: whole-drawing eraser, Box draw / Trace dot on the floor, Snap angle for Wall draw and Cable run, pointer Tape / Area / Volume removed, Polaris Sportsman removed, Windrose R700 wireframe rebuilt from its 6x4 spec sheet. ETA given: 45 min. AI: spec research, wireframe made by a generator script and checked against side and top views, 4 new self-tests (447/447), release.
+
+## v0.50 (2026-12-19)
+- 20:40 (Brisbane), by voice: pens are now green, red, dark blue, black, darker grey and yellow (white and light blue gone). AI: code, self-test (447/447), release.
