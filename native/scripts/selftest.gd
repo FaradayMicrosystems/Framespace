@@ -1688,7 +1688,7 @@ func run(m) -> void:
 	var q53_settle_ch := func() -> void:
 		for _k in 40:
 			q53_ch.update(0.05)
-	check("v0.53a: the tool chest stands in the room: 2 m x 600 mm, 6 drawers, AR Workshop badge on top", q53_ch.root.visible and q53_ch.drawers.size() == 6 and is_equal_approx(q53_ch.W, 2.0) and is_equal_approx(q53_ch.D, 0.6) and q53_ch.root.get_node("Badge").text == "FRAMESPACE AR WORKSHOP")
+	check("v0.53a: the tool chest stands in the room: 2 m x 600 mm, 6 drawers, AR Workshop badge on top", q53_ch.root.visible and q53_ch.drawers.size() == 6 and is_equal_approx(q53_ch.W, 2.0) and is_equal_approx(q53_ch.D, 0.6) and q53_ch.root.get_node("Badge").text.replace(" ", "") == "FRAMESPACEARWORKSHOP")
 	var q53_n_objs := 0
 	for di in 6:
 		for it in q53_ch.items_for(di):
@@ -1697,7 +1697,10 @@ func run(m) -> void:
 	check("...every object in objects.csv is in a drawer (159)", q53_n_objs == main.PALETTE.size(), str(q53_n_objs))
 	check("...no tool trays anywhere (the chest replaces them)", not main.PALETTE.any(func(pp): return pp.get("outline", {}).get("tooltray", false)))
 	var q53_tools_items: Array = q53_ch.items_for(0)
-	check("...Tools drawer: 7 held tools, the 2 whiteboards, 15 pointer modes", q53_tools_items.size() == 24 and q53_tools_items.filter(func(it): return it.kind == "tool").size() == 7 and q53_tools_items.filter(func(it): return it.kind == "mode").size() == 15, str(q53_tools_items.size()))
+	check("...Tools drawer: 7 held tools and the 2 whiteboards (0.53.1: the mode squares moved to the back strip)", q53_tools_items.size() == 9 and q53_tools_items.filter(func(it): return it.kind == "tool").size() == 7 and q53_tools_items.filter(func(it): return it.kind == "mode").is_empty(), str(q53_tools_items.size()))
+	check("0.53.1: a strip along the back of the top holds 16 mode squares (Hands ... Drop)", q53_ch.strip_btns.size() == 16 and q53_ch.MODES[0][0] == "select" and q53_ch.MODES[-1][0] == "drop" and q53_ch.strip.position.z < 0.0)
+	var q531_badge: Label3D = q53_ch.root.get_node("Badge")
+	check("0.53.1: badge lettering smaller and spaced out", q531_badge.pixel_size < 0.0011 and q531_badge.text.contains("F R A M E"))
 	var q53_hk = main.ctrls[1]
 	q53_hk.drag = null
 	q53_hk.ui = null
@@ -1708,7 +1711,7 @@ func run(m) -> void:
 	q53_hk.o = q53_ch.root.transform * Vector3(0.3, q53_ch._handle_y(0), q53_ch.D / 2.0 + 0.03)
 	check("...trigger on a drawer handle opens it", q53_ch.trigger_down(q53_hk) and q53_ch.drawers[0].goal > 0.4)
 	q53_settle_ch.call()
-	check("...it slides out 45 cm and shows its minis", absf(q53_ch.drawers[0].ext - 0.45) < 0.002 and q53_ch.drawers[0].minis.visible and q53_ch.drawers[0].minis.get_child_count() == 24)
+	check("...it slides out 45 cm and shows its minis", absf(q53_ch.drawers[0].ext - 0.45) < 0.002 and q53_ch.drawers[0].minis.visible and q53_ch.drawers[0].minis.get_child_count() == 9)
 	var q53_mini_at := func(di: int, idx: int) -> Vector3:
 		var mi = q53_ch.drawers[di].minis.get_node("M%d" % idx)
 		return q53_ch.root.transform * (mi.position + Vector3(0, 0, q53_ch.drawers[di].ext))
@@ -1768,7 +1771,47 @@ func run(m) -> void:
 	q53_hk.o += Vector3(1.0, 0.3, -0.5)
 	q53_ch.update_drag(q53_hk, q53_hk.drag, 0.016)
 	check("...it slides with your hand, staying on the floor", q53_ch.root.position.distance_to(Vector3(81, 0, 79.5)) < 0.001, str(q53_ch.root.position))
+	# 0.53.1: second hand on the other end: the chest turns with your hands.
+	var q531_h2 = main.ctrls[0]
+	q531_h2.drag = null
+	q531_h2.ui = null
+	q531_h2.tool = ""
+	q531_h2.btn = {}
+	q531_h2.d = Vector3.DOWN
+	q531_h2.o = q53_ch.root.transform * Vector3(-0.9, q53_ch.TOP + 0.08, -q53_ch.D / 2.0 - 0.04)
+	check("0.53.1: grip the rails with the other hand too: both hands hold the chest", q53_ch.grip_down(q531_h2) and q531_h2.drag != null and q531_h2.drag.type == "chest")
+	var q531_yaw0: float = q53_ch.root.rotation.y
+	q53_ch.update_drag(q53_hk, q53_hk.drag, 0.016)
+	q53_ch.update_drag(q531_h2, q531_h2.drag, 0.016)
+	var q531_mid: Vector3 = (q53_hk.o + q531_h2.o) / 2.0
+	var q531_rel: Vector3 = q53_ch.local(q53_hk.o)
+	var q531_turn := Basis(Vector3.UP, deg_to_rad(30.0))
+	q53_hk.o = q531_mid + q531_turn * (q53_hk.o - q531_mid)
+	q531_h2.o = q531_mid + q531_turn * (q531_h2.o - q531_mid)
+	q53_ch.update_drag(q53_hk, q53_hk.drag, 0.016)
+	q53_ch.update_drag(q531_h2, q531_h2.drag, 0.016)
+	check("...swing both hands 30 degrees round and the chest turns 30 degrees with them", absf(wrapf(q53_ch.root.rotation.y - q531_yaw0 - deg_to_rad(30.0), -PI, PI)) < 0.01, str(rad_to_deg(q53_ch.root.rotation.y - q531_yaw0)))
+	check("...your hand stays on the same spot of the rail (no slipping)", q53_ch.local(q53_hk.o).distance_to(q531_rel) < 0.01 and is_zero_approx(q53_ch.root.position.y), str(q53_ch.local(q53_hk.o)))
+	q531_h2.drag = null
+	var q531_p1: Vector3 = q53_ch.root.position
+	q53_ch.update_drag(q53_hk, q53_hk.drag, 0.016)
+	check("...let go with one hand: no jump, it carries on one-handed", q53_ch.root.position.distance_to(q531_p1) < 0.001)
 	q53_hk.drag = null
+	q53_ch.update(0.016)
+	# 0.53.1: click a mode square on the back strip.
+	main.set_tool("select", false)
+	q53_hk.tool = ""
+	q53_hk.d = Vector3.DOWN
+	q53_hk.o = q53_ch.root.transform * (q53_ch.strip.transform * Vector3(q53_ch.strip_x(6), 0.01, 0))
+	check("0.53.1: reach to the back strip and click Trace: Trace on", q53_ch.find_strip(q53_hk) == 6 and q53_ch.trigger_down(q53_hk) and main.mode == "trace", main.mode)
+	check("...its square lights up", q53_ch.strip_btns[6].material_override.albedo_color.is_equal_approx(q53_ch.C_HOVER))
+	q53_ch.trigger_down(q53_hk)
+	check("...click it again: back to Hands", main.mode == "select")
+	q53_hk.o = q53_ch.root.transform * Vector3(0, q53_ch.TOP + 0.9, 1.2)
+	q53_hk.d = ((q53_ch.root.transform * (q53_ch.strip.transform * Vector3(q53_ch.strip_x(15), 0, 0))) - q53_hk.o).normalized()
+	check("...or point at Drop from in front and click", q53_ch.find_strip(q53_hk) == 15 and q53_ch.trigger_down(q53_hk) and main.mode == "drop", main.mode)
+	main.set_tool("select", false)
+	q53_hk.d = Vector3.UP
 	check("...where it stands is saved with the room", main.room_data().has("chest") and absf(main.room_data().chest.pos[0] - 81.0) < 0.001)
 	for dd in q53_ch.drawers:
 		dd.goal = 0.0

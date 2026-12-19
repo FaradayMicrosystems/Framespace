@@ -43,7 +43,11 @@ const TOOL_NAMES := {"tape": "Tape measure", "gun": "Gun", "pen": "Pen", "eraser
 const MODES := [["select", "Hands"], ["scale", "Scale"], ["edit", "Edit"], ["playermove", "Player move"],
 	["walldraw", "Wall draw"], ["ceildraw", "Ceiling draw"], ["trace", "Trace"], ["boxmake", "Box (tip)"],
 	["circle", "Circle 3-pt"], ["rect", "Rect 3-pt"], ["height", "Height"], ["angle", "Angle 3-pt"],
-	["path", "Path"], ["area", "Area"], ["volume", "Volume"]]
+	["path", "Path"], ["area", "Area"], ["volume", "Volume"], ["drop", "Drop"]]
+# 0.53.1: the mode squares live on a strip along the back of the top (reach over and click), not in the Tools drawer.
+const STRIP_GAP := 0.118        # button spacing along the strip
+const STRIP_BTN := Vector2(0.05, 0.032)   # button half-size (x, depth)
+const STRIP_REACH := 0.06       # hand within 6 cm of a button
 
 var m                           # main.gd
 var root: Node3D                # the chest, child of content; origin on the floor, +Z = front
@@ -51,6 +55,10 @@ var drawers: Array = []         # [{node, ext, goal, items, page, minis: Node3D,
 var placed := false
 var stack_last := {}            # item key -> {shape, pos}: the next tap stacks on top of it
 var hover := {}                 # Ctrl -> {d, i} (drawer, item index) or {}
+var strip: Node3D               # 0.53.1: the mode strip on the back of the top
+var strip_btns: Array = []      # MeshInstance3D per MODES entry
+var strip_mode := "?"           # mode the strip was last lit for
+var pair := {}                  # 0.53.1: two hands on the frame -> {a, b, mid0, ang0, p0, yaw0}
 
 
 func setup(main) -> void:
@@ -64,6 +72,7 @@ func setup(main) -> void:
 	body.material_override = m._unlit(C_CHEST)
 	root.add_child(body)
 	_badge()
+	_strip()
 	for i in DRAWERS:
 		var n := Node3D.new()
 		n.name = "Drawer%d" % i
@@ -174,9 +183,9 @@ func _handle_y(i: int) -> float:
 func _badge() -> void:
 	var b := Label3D.new()
 	b.name = "Badge"
-	b.text = "FRAMESPACE AR WORKSHOP"
+	b.text = "F R A M E S P A C E     A R     W O R K S H O P"   # 0.53.1: smaller, spaced-out lettering
 	b.font_size = 96
-	b.pixel_size = 0.0011
+	b.pixel_size = 0.0007
 	b.modulate = Color(0.0, 0.05, 0.06, 0.6)  # dark letters with a glowing cyan edge: wireframe lettering
 	b.outline_modulate = C_BADGE
 	b.outline_size = 8
@@ -186,10 +195,100 @@ func _badge() -> void:
 	root.add_child(b)
 	var frame := MeshInstance3D.new()
 	var v := PackedVector3Array()
-	_box(v, Vector3(0, TOP + 0.001, D / 2.0 - 0.12), Vector3(0.82, 0.0, 0.09))
+	_box(v, Vector3(0, TOP + 0.001, D / 2.0 - 0.12), Vector3(0.88, 0.0, 0.06))
 	frame.mesh = m._lines_mesh(v)
 	frame.material_override = m._unlit(C_BADGE)
 	root.add_child(frame)
+
+
+## 0.53.1: a slanted strip along the back of the top holding a square per pointer mode. Reach over the chest and
+## click one (or point and click); click the lit one again to go back to Hands.
+func _strip() -> void:
+	strip = Node3D.new()
+	strip.name = "ModeStrip"
+	strip.position = Vector3(0, TOP + 0.05, -D / 2.0 + 0.07)
+	strip.rotation = Vector3(0.6, 0, 0)          # tipped up towards you
+	root.add_child(strip)
+	var back := MeshInstance3D.new()
+	var v := PackedVector3Array()
+	var hw := STRIP_GAP * MODES.size() / 2.0 + 0.01
+	_box(v, Vector3.ZERO, Vector3(hw, 0.0, STRIP_BTN.y + 0.012))
+	for x in [-hw + 0.02, hw - 0.02]:              # two little legs down to the top
+		v.append_array([Vector3(x, 0, 0), Vector3(x, -0.05, -0.03)])
+	back.mesh = m._lines_mesh(v)
+	back.material_override = m._unlit(C_CHEST)
+	strip.add_child(back)
+	for k in MODES.size():
+		var mi := MeshInstance3D.new()
+		mi.name = "S%d" % k
+		var bv := PackedVector3Array()
+		_box(bv, Vector3.ZERO, Vector3(STRIP_BTN.x, 0.0, STRIP_BTN.y))
+		mi.mesh = m._lines_mesh(bv)
+		mi.position = Vector3(strip_x(k), 0.004, 0)
+		var l := Label3D.new()
+		l.text = MODES[k][1]
+		l.font_size = 32
+		l.pixel_size = 0.00045
+		l.outline_size = 6
+		l.outline_modulate = Color(0, 0, 0, 0.8)
+		l.rotation = Vector3(-PI / 2.0, 0, 0)
+		l.position = Vector3(0, 0.002, 0)
+		mi.add_child(l)
+		strip.add_child(mi)
+		strip_btns.append(mi)
+	_refresh_strip()
+
+
+func strip_x(k: int) -> float:
+	return -STRIP_GAP * (MODES.size() - 1) / 2.0 + k * STRIP_GAP
+
+
+func _refresh_strip() -> void:
+	if strip_mode == m.mode:
+		return
+	strip_mode = m.mode
+	for k in strip_btns.size():
+		var id: String = MODES[k][0]
+		var on: bool = m.mode == id
+		strip_btns[k].material_override = m._unlit(C_HOVER if on else (m.C_YELLOW if id in m.MEASURE_TOOLS else Color.WHITE))
+
+
+## Index into MODES of the strip button under this hand (or its pointer), or -1.
+func find_strip(c, hand_only := false) -> int:
+	if strip == null:
+		return -1
+	var inv := (root.transform * strip.transform).affine_inverse()
+	var lp: Vector3 = inv * c.o
+	for k in MODES.size():
+		var q := Vector3(strip_x(k), 0, 0)
+		if absf(lp.x - q.x) < STRIP_GAP / 2.0 and absf(lp.z) < STRIP_BTN.y + 0.02 and absf(lp.y) < STRIP_REACH:
+			return k
+	if hand_only:
+		return -1
+	var ld: Vector3 = inv.basis * c.d
+	if absf(ld.y) < 0.05:
+		return -1
+	var tt := -lp.y / ld.y
+	if tt <= 0.0 or tt > 2.0:
+		return -1
+	var hit := lp + ld * tt
+	if absf(hit.z) > STRIP_BTN.y + 0.01:
+		return -1
+	for k in MODES.size():
+		if absf(hit.x - strip_x(k)) < STRIP_BTN.x + 0.004:
+			return k
+	return -1
+
+
+func click_mode(c, id: String) -> void:
+	m.unequip(c, false)
+	if m.mode == id or id == "select":
+		m.set_tool("select", false)
+		m.set_status("Hands: grab and move. Trigger picks up, grip slides.")
+	else:
+		m.set_tool(id)
+	m.haptic(c, 0.4, 0.03)
+	_refresh_strip()
 
 
 # ---------------------------------------------------------------- placement
@@ -247,8 +346,6 @@ func items_for(i: int) -> Array:
 			for k in m.PALETTE.size():
 				if m.PALETTE[k].get("cat", "") == m.TOOLS_CAT and not m.PALETTE[k].get("outline", {}).get("tooltray", false):
 					out.append({"kind": "obj", "id": k, "label": m.PALETTE[k].label})
-			for md in MODES:
-				out.append({"kind": "mode", "id": md[0], "label": md[1]})
 		"custom":
 			for k in m.custom_objs.size():
 				out.append({"kind": "cus", "id": k, "label": m.custom_objs[k].label})
@@ -386,6 +483,9 @@ func open_index() -> int:
 func update(dt: float) -> void:
 	if not root.visible:
 		return
+	_refresh_strip()
+	if not m.ctrls.any(func(k): return k.drag != null and k.drag.get("type", "") == "chest"):
+		pair = {}
 	var t := 1.0 - exp(-14.0 * dt)
 	for i in DRAWERS:
 		var dr: Dictionary = drawers[i]
@@ -498,6 +598,10 @@ func over_tools(c) -> bool:
 func trigger_down(c) -> bool:
 	if not root.visible:
 		return false
+	var sk := find_strip(c, c.tool != "")      # with a tool in hand only a hand-close click counts (the gun fires past)
+	if sk >= 0:
+		click_mode(c, MODES[sk][0])
+		return true
 	var hit := find_item(c)
 	# A tool in your hand: the chest only takes hand-close actions (so the gun still fires past it).
 	if c.tool != "":
@@ -525,13 +629,7 @@ func trigger_down(c) -> bool:
 				m.equip(c, it2.id)
 				_after_equip(c)
 			"mode":
-				m.unequip(c, false)
-				if m.mode == it2.id or it2.id == "select":
-					m.set_tool("select", false)
-					m.set_status("Hands: grab and move. Trigger picks up, grip slides.")
-				else:
-					m.set_tool(it2.id)
-				m.haptic(c, 0.4, 0.03)
+				click_mode(c, it2.id)
 			_:
 				c.set_meta("chest_press", {"d": hit.d, "i": hit.i, "t0": Time.get_ticks_msec() / 1000.0, "p0": c.o})
 				m.haptic(c, 0.25, 0.02)
@@ -650,7 +748,7 @@ func grip_down(c) -> bool:
 	if c.tool == "" and on_frame(c):
 		c.drag = {"type": "chest", "release": "grip", "h0": c.o, "p0": root.position, "yaw": root.rotation.y}
 		m.haptic(c, 0.35, 0.03)
-		m.set_status("Sliding the tool chest. Stick left / right turns it.")
+		m.set_status("Sliding the tool chest. Grab with your other hand too to turn it (or stick left / right).")
 		return true
 	return false
 
@@ -663,6 +761,30 @@ func update_drag(c, dr: Dictionary, dt: float) -> void:
 			drawers[di].ext = e
 			drawers[di].goal = e
 		"chest":
+			var other = null
+			for k in m.ctrls:
+				if k != c and k.drag != null and k.drag.get("type", "") == "chest":
+					other = k
+			if other != null:
+				# 0.53.1: both hands on the frame: it moves AND turns with your hands, like lifting a real bench.
+				var a = c if m.ctrls.find(c) < m.ctrls.find(other) else other
+				var b = other if a == c else c
+				var av := Vector2(b.o.x - a.o.x, b.o.z - a.o.z)
+				var mid := (a.o + b.o) / 2.0
+				if pair.is_empty() or pair.a != a or pair.b != b:
+					pair = {"a": a, "b": b, "mid0": mid, "ang0": atan2(av.x, av.y), "p0": root.position, "yaw0": root.rotation.y}
+					m.set_status("Both hands on the chest: walk it round, it turns with you.")
+				var dyaw := wrapf(atan2(av.x, av.y) - float(pair.ang0), -PI, PI)
+				var off: Vector3 = Basis(Vector3.UP, dyaw) * (pair.p0 - pair.mid0)
+				var np: Vector3 = mid + off
+				root.transform = Transform3D(Basis(Vector3.UP, float(pair.yaw0) + dyaw), Vector3(np.x, 0.0, np.z))
+				return
+			if not pair.is_empty():
+				# Let go with one hand: carry on one-handed from right here, no jump.
+				pair = {}
+				dr.h0 = c.o
+				dr.p0 = root.position
+				dr.yaw = root.rotation.y
 			var dv: Vector3 = c.o - dr.h0
 			var sx: float = c.btn.get("sx", 0.0)
 			if absf(sx) > 0.2:
