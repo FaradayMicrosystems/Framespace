@@ -239,6 +239,14 @@ static func parse_objects(text: String) -> Array:
 		# wallfloor (back flush to a wall, stands on the floor) | is-wall (a wall panel things mount onto)
 		var mt := String(row.get("mount", "")).to_lower()
 		var brect := []
+		var bfree := false
+		if mt.begins_with("boardfree:"):
+			bfree = true                     # v0.51: a board that floats where you leave it (A1 notepad)
+			mt = "board:" + mt.substr(10)
+		if mt == "tooltray":
+			if not item.has("outline"):
+				item["outline"] = {}
+			item.outline["tooltray"] = true  # v0.51: tools lie in it; reach in to pick one up, grip over it to put one back
 		if mt.begins_with("board:"):
 			# v0.50.1 "board:t/y0/y1/z0/z1" (mm): half-thickness of the writing face, its height range from the bottom, its width range from the side
 			var bv := mt.substr(6).split("/")
@@ -253,6 +261,8 @@ static func parse_objects(text: String) -> Array:
 				item.outline["board"] = true     # v0.44 whiteboard: pens snap onto its faces
 				if not brect.is_empty():
 					item.outline["board_rect"] = brect
+				if bfree:
+					item.outline["mount"] = "free"
 			elif mt == "is-wall":
 				item.outline["wall"] = true
 			else:
@@ -401,7 +411,7 @@ class Ctrl:
 	var latch_x := true
 	var latch_y := true
 	var press_shape = null
-	var tool := ""                  # v0.44 held tool: tape | cutgun | copygun | pen:<colour> | eraser ("" = bare hand)
+	var tool := ""                  # held tool: tape | gun (v0.51: cut/copy/delete/pin modes) | pen:<colour> | eraser ("" = bare hand)
 	var tool_state := {}
 	var pen_dot: MeshInstance3D     # v0.50.1: dot on the whiteboard where the pen tip will draw
 	var tool_mesh: MeshInstance3D
@@ -1133,6 +1143,8 @@ func refresh_shape(s: Shape) -> void:
 	s.label.position = Vector3(0, sc.y / 2.0 + 0.09, 0)
 	if s.outline.get("board", false):
 		dress_board(s)
+	if s.outline.get("tooltray", false):
+		dress_tray(s)
 	var lines := shape_lines(s.type, ("%s (pinned)" % s.name) if s.pinned else s.name, s.dims, s.outline)
 	if not (mount_of(s) in ["", "free"]):
 		lines.append(mount_text(s))
@@ -3281,6 +3293,8 @@ func on_trigger_down(c: Ctrl, b: Dictionary) -> void:
 	if c.tool != "" and c.drag == null:
 		held_trigger_down(c)        # v0.44: the tool in that hand
 		return
+	if c.tool == "" and c.drag == null and tray_pick(c):
+		return                      # v0.51: hand in the tool tray picks up the tool there
 	if c.drag != null and c.drag.type == "move":
 		convert_to_free(c)          # grip + trigger: lift it
 		return
@@ -3436,6 +3450,15 @@ func on_grip_down(c: Ctrl, b: Dictionary) -> void:
 	if c.ui != null and c.ui.panel == tray:
 		grab_from_tray(c, c.ui.id, "grip")
 		return
+	if c.ui == null and c.drag == null:
+		if c.tool != "" and tray_under_hand(c) != null:
+			var was := held_name(c.tool)
+			unequip(c, false)
+			set_status("Put the %s back in the tray." % was)
+			haptic(c, 0.4, 0.03)
+			return
+		if c.tool == "" and tray_pick(c):
+			return
 	if c.tool != "" and c.ui == null:
 		held_grip_down(c)
 		return
@@ -4981,6 +5004,7 @@ func update_preview() -> void:
 # ================================================================ main loop
 func _process(delta: float) -> void:
 	var space := get_world_3d().direct_space_state
+	update_tray_slots()
 	for c in ctrls:
 		update_pointer(c, space)
 		process_input(c, read_buttons(c))
@@ -5771,12 +5795,14 @@ const BOARD_Y := [725.0 / 1900.0 - 0.5, 1875.0 / 1900.0 - 0.5]
 const BOARD_Z := [75.0 / 1900.0 - 0.5, 1825.0 / 1900.0 - 0.5]
 const HELD_HINTS := {
 	"tape": "Tape measure: the hook is 10 cm out and catches corners, edges and surfaces. Trigger hooks it, pull the tape out, trigger again (or let go after a pull) pins the measurement. Grip retracts. Stick click puts it away.",
-	"cutgun": "Cut gun: aim at an object and pull the trigger: it goes into the gun. Pull again where it should go. Grip puts it back where it was. Stick click puts the gun away.",
-	"copygun": "Copy gun: aim at an object and pull the trigger to load a copy. Every trigger after that fires another copy where you aim. Grip empties it. Stick click puts the gun away.",
+	"gun": "Gun: stick up / down changes mode: CUT (orange), COPY (cyan), DELETE (red), PIN (purple). Cut: shoot an object in, shoot again where it goes, grip puts it back. Copy: load once, every trigger fires a copy, grip empties. Delete: shoot to delete (Undo brings it back). Pin: shoot to pin or unpin. Stick click puts the gun away.",
 	"eraser": "Eraser: hold trigger and rub through drawings (3 cm around the tip). Undo brings them back. Stick click puts it away.",
 }
 var strokes: Array = []         # [{color, w, pts, board: Shape or null, node}] pts are content-local (board-local on a board)
 var pen_w := 0.002
+var pen_color := "green"        # v0.51: one pen; stick left / right changes colour
+const GUN_MODES := ["cut", "copy", "delete", "pin"]
+const GUN_COLORS := {"cut": Color("ff9f43"), "copy": Color("4dd9ff"), "delete": Color("ff2d2d"), "pin": Color("b388ff")}
 
 
 func held_items() -> Array:
@@ -5784,14 +5810,12 @@ func held_items() -> Array:
 	var held := {}
 	for k in ctrls:
 		if k.tool != "":
-			held[k.tool] = true
+			held["pen" if k.tool.begins_with("pen:") else k.tool] = true
 	var add := func(id: String, label: String, sub: String, col: Color) -> void:
 		out.append({"id": "tool:" + id, "label": label + (": IN HAND" if held.has(id) else ""), "sub": sub, "color": col, "active": held.has(id)})
 	add.call("tape", "Tape measure", "hook it, pull it out", C_YELLOW)
-	add.call("cutgun", "Cut gun", "shoot to cut, shoot to paste", Color("ff6b6b"))
-	add.call("copygun", "Copy gun", "load once, fire copies", C_CYAN)
-	for pc in PEN_ORDER:
-		add.call("pen:" + pc, PEN_NAMES[pc] + " pen", "draws in the air", PEN_COLORS[pc])
+	add.call("gun", "Gun", "cut, copy, delete, pin: stick up/down", GUN_COLORS.cut)
+	add.call("pen", "Pen", "stick up/down width, left/right colour", PEN_COLORS[pen_color])
 	add.call("eraser", "Eraser", "rub out drawings", Color("ffb3e6"))
 	return out
 
@@ -5801,7 +5825,7 @@ func tools_tab_items() -> Array:
 	var out := held_items()
 	for i in PALETTE.size():
 		if PALETTE[i].get("cat", "") == TOOLS_CAT:
-			out.append({"id": "obj:%d" % i, "label": PALETTE[i].label, "sub": "place it, write on it", "color": Color.WHITE})
+			out.append({"id": "obj:%d" % i, "label": PALETTE[i].label, "sub": "tools lie in it" if PALETTE[i].get("outline", {}).get("tooltray", false) else "place it, write on it", "color": Color.WHITE})
 	for id in ["select", "scale", "edit", "playermove", "cable"]:
 		out.append({"id": "mode:" + id, "label": "Tape (point)" if id == "tape" else button_text(id), "sub": "pointer tool", "color": C_YELLOW if id in MEASURE_TOOLS else Color.WHITE, "active": id == mode})
 	for d in [["side:box", "boxdraw", "Box draw"], ["side:wall", "walldraw", "Wall draw"], ["side:ceil", "ceildraw", "Ceiling draw"], ["side:trace", "trace", "Trace"]]:
@@ -5828,17 +5852,25 @@ func pick_tools_tab(c: Ctrl, id: String) -> void:
 
 
 func equip(c: Ctrl, t: String) -> void:
+	var gmode := "cut"
+	if t == "cutgun" or t == "copygun":      # pre-0.51 ids: one gun now
+		gmode = "cut" if t == "cutgun" else "copy"
+		t = "gun"
+	if t == "pen":
+		t = "pen:" + pen_color
 	unequip(c, false)
 	if mode != "select":
 		set_tool("select", false)
 	c.tool = t
-	c.tool_state = {}
+	c.tool_state = {"gmode": gmode} if t == "gun" else {}
+	if t.begins_with("pen:"):
+		pen_color = t.substr(4)
 	c.tool_mesh = MeshInstance3D.new()
 	c.tool_mesh.mesh = _held_mesh(t)
-	c.tool_mesh.material_override = _unlit(held_color(t))
+	c.tool_mesh.material_override = _unlit(GUN_COLORS[gmode] if t == "gun" else held_color(t))
 	c.node.add_child(c.tool_mesh)
 	if t.begins_with("pen:"):
-		set_status("%s pen: hold trigger to draw, it stays in the air. Within 60 cm of a whiteboard it goes flat onto the board, and a dot shows where the tip will draw. Stick up/down = thickness (%s mm). Stick click puts it away." % [PEN_NAMES[t.substr(4)], _mm(pen_w)])
+		set_status("Pen (%s): hold trigger to draw. Within 60 cm of a whiteboard it goes flat onto the board, and a dot shows where the tip will draw. Stick up/down = thickness (%s mm), left/right = colour. Stick click puts it away." % [PEN_NAMES[t.substr(4)], _mm(pen_w)])
 	else:
 		set_status(HELD_HINTS.get(t, ""))
 	haptic(c, 0.5, 0.04)
@@ -5848,7 +5880,7 @@ func unequip(c: Ctrl, announce := true) -> void:
 	if c.tool == "":
 		return
 	var was := c.tool
-	if was == "cutgun" and c.load != null and c.load.has("shape"):
+	if was == "gun" and c.load != null and c.load.has("shape"):
 		_gun_return(c)
 	if c.tool_state.get("drawing", false):
 		pen_up(c)
@@ -5872,13 +5904,13 @@ func unequip(c: Ctrl, announce := true) -> void:
 func held_name(t: String) -> String:
 	if t.begins_with("pen:"):
 		return PEN_NAMES.get(t.substr(4), "") + " pen"
-	return {"tape": "tape measure", "cutgun": "cut gun", "copygun": "copy gun", "eraser": "eraser"}.get(t, t)
+	return {"tape": "tape measure", "gun": "gun", "eraser": "eraser"}.get(t, t)
 
 
 func held_color(t: String) -> Color:
 	if t.begins_with("pen:"):
 		return PEN_COLORS.get(t.substr(4), Color.WHITE)
-	return {"tape": C_YELLOW, "cutgun": Color("ff6b6b"), "copygun": C_CYAN, "eraser": Color("ffb3e6")}.get(t, Color.WHITE)
+	return {"tape": C_YELLOW, "gun": GUN_COLORS.cut, "eraser": Color("ffb3e6")}.get(t, Color.WHITE)
 
 
 ## Wireframe of the tool, in controller space (-Z forward, Y up).
@@ -5930,7 +5962,28 @@ func held_frame(c: Ctrl) -> void:
 		c.reticle.visible = false
 	if c.tool == "tape":
 		tape_frame(c)
+	elif c.tool == "gun":
+		var gy: float = b.get("sy", 0.0)
+		if absf(gy) < 0.3:
+			c.latch_y = false
+		elif not c.latch_y and absf(gy) > 0.7:
+			c.latch_y = true
+			var gi := GUN_MODES.find(gun_mode(c))
+			gun_set_mode(c, GUN_MODES[posmod(gi + (-1 if gy > 0 else 1), GUN_MODES.size())])
 	elif c.tool.begins_with("pen:"):
+		var sx: float = b.get("sx", 0.0)
+		if absf(sx) < 0.3:
+			c.tool_state["lx"] = false
+		elif not c.tool_state.get("lx", false) and absf(sx) > 0.7:
+			c.tool_state["lx"] = true
+			var ci := PEN_ORDER.find(c.tool.substr(4))
+			pen_color = PEN_ORDER[posmod(ci + (1 if sx > 0 else -1), PEN_ORDER.size())]
+			c.tool = "pen:" + pen_color
+			c.tool_state.erase("cur")          # the next point starts a stroke in the new colour
+			if c.tool_mesh != null and is_instance_valid(c.tool_mesh):
+				c.tool_mesh.material_override = _unlit(PEN_COLORS[pen_color])
+			set_status("Pen: %s." % PEN_NAMES[pen_color])
+			haptic(c, 0.2, 0.015)
 		var sy: float = b.get("sy", 0.0)
 		if absf(sy) < 0.3:
 			c.latch_y = false
@@ -5951,7 +6004,7 @@ func held_trigger_down(c: Ctrl) -> void:
 	last_ctrl = c
 	match c.tool:
 		"tape": tape_trigger(c)
-		"cutgun", "copygun": gun_fire(c)
+		"gun": gun_fire(c)
 		"eraser": eraser_down(c)
 		_:
 			if c.tool.begins_with("pen:"):
@@ -5978,14 +6031,8 @@ func held_grip_down(c: Ctrl) -> void:
 				c.tool_state.erase("hook")
 				set_status("Tape retracted.")
 				haptic(c, 0.3, 0.05)
-		"cutgun":
-			if c.load != null:
-				_gun_return(c)
-		"copygun":
-			if c.load != null:
-				c.load = null
-				_gun_preview(c)
-				set_status("Copy gun emptied.")
+		"gun":
+			_gun_empty(c)
 
 
 # ---------------------------------------------------------------- tape measure (held)
@@ -6069,8 +6116,57 @@ func _ribbon_tape(a: Vector3, b: Vector3) -> ArrayMesh:
 
 
 # ---------------------------------------------------------------- cut gun / copy gun
+func gun_mode(c: Ctrl) -> String:
+	return String(c.tool_state.get("gmode", "cut"))
+
+
+## v0.51: stick up / down on the gun hand steps through cut, copy, delete, pin. Whatever is loaded goes back first.
+func gun_set_mode(c: Ctrl, m: String) -> void:
+	_gun_empty(c, false)
+	c.tool_state["gmode"] = m
+	if c.tool_mesh != null and is_instance_valid(c.tool_mesh):
+		c.tool_mesh.material_override = _unlit(GUN_COLORS[m])
+	set_status({"cut": "Gun: CUT. Shoot an object in, shoot again where it goes. Grip puts it back.",
+		"copy": "Gun: COPY. Load once, every trigger fires a copy. Grip empties it.",
+		"delete": "Gun: DELETE. Shoot an object to delete it. Undo brings it back.",
+		"pin": "Gun: PIN. Shoot an object to pin or unpin it."}[m])
+	haptic(c, 0.5 if m == "delete" else 0.25, 0.03)
+
+
+func _gun_empty(c: Ctrl, loud := true) -> void:
+	if c.load == null:
+		return
+	if c.load.has("shape"):
+		_gun_return(c)
+	else:
+		c.load = null
+		_gun_preview(c)
+		if loud:
+			set_status("Gun emptied.")
+
+
 func gun_fire(c: Ctrl) -> void:
-	var cut: bool = c.tool == "cutgun"
+	var gm := gun_mode(c)
+	var cut: bool = gm == "cut"
+	if gm == "delete" or gm == "pin":
+		if c.shape_hit == null:
+			set_status("Aim the gun at an object first.")
+			return
+		var t: Shape = c.shape_hit.shape
+		if gm == "delete":
+			if refuse_pinned(c, t):
+				return
+			remove_shape(t)
+			push_history(func(): restore_shape(t))
+			set_status("Deleted %s. Undo brings it back." % t.name)
+			haptic(c, 0.9, 0.08)
+		else:
+			set_pinned(t, not t.pinned)
+			push_history(func(): set_pinned(t, not t.pinned))
+			set_status(("%s pinned." % t.name) if t.pinned else ("%s unpinned." % t.name))
+			haptic(c, 0.6, 0.05)
+		persist()
+		return
 	if c.load == null:
 		if c.shape_hit == null:
 			set_status("Aim the gun at an object first.")
@@ -6085,9 +6181,9 @@ func gun_fire(c: Ctrl) -> void:
 			remove_shape(s)
 			push_history(func(): restore_shape(s))
 			persist()
-			set_status("%s is in the cut gun. Aim where it should go and pull the trigger. Grip puts it back." % s.name)
+			set_status("%s is in the gun. Aim where it should go and pull the trigger. Grip puts it back." % s.name)
 		else:
-			set_status("Copy gun loaded with %s. Every trigger fires a copy where you aim. Grip empties it." % s.name)
+			set_status("Gun loaded with a copy of %s. Every trigger fires a copy where you aim. Grip empties it." % s.name)
 		haptic(c, 0.7, 0.06)
 		_gun_preview(c)
 		return
@@ -6396,6 +6492,94 @@ func board_rect(s: Shape) -> Array:
 	if br is Array and br.size() == 5:
 		return br
 	return [BOARD_T, BOARD_Y[0], BOARD_Y[1], BOARD_Z[0], BOARD_Z[1]]
+
+
+# ---------------------------------------------------------------- tool tray (v0.51)
+const TRAY_TOOLS := ["tape", "gun", "pen", "eraser"]
+const TRAY_REACH := 0.15        # hand within 15 cm of a tool in the tray picks it up
+
+
+## Where each tool lies in the tray, tray-local (metres).
+func tray_slot(s: Shape, i: int) -> Vector3:
+	var sc := scale_of(s.type, s.dims)
+	var step := sc.x / TRAY_TOOLS.size()
+	return Vector3(-sc.x / 2.0 + step * (i + 0.5), -sc.y / 2.0 + 0.03, 0.0)
+
+
+func tool_in_hand(id: String) -> bool:
+	for k in ctrls:
+		if k.tool == id or (id == "pen" and k.tool.begins_with("pen:")):
+			return true
+	return false
+
+
+func dress_tray(s: Shape) -> void:
+	var root: Node3D = s.node.get_node_or_null("TraySlots")
+	if root == null:
+		root = Node3D.new()
+		root.name = "TraySlots"
+		s.node.add_child(root)
+		for i in TRAY_TOOLS.size():
+			var id: String = TRAY_TOOLS[i]
+			var mi := MeshInstance3D.new()
+			mi.name = id
+			mi.mesh = _held_mesh("pen:green" if id == "pen" else id)
+			mi.material_override = _unlit(PEN_COLORS[pen_color] if id == "pen" else held_color(id))
+			root.add_child(mi)
+	for i in TRAY_TOOLS.size():
+		var mi: MeshInstance3D = root.get_node(TRAY_TOOLS[i])
+		mi.position = tray_slot(s, i) + Vector3(0, 0, 0.05)
+		mi.visible = not tool_in_hand(TRAY_TOOLS[i])
+
+
+## Tools in your hand vanish from the tray; put back, they reappear.
+func update_tray_slots() -> void:
+	for s: Shape in shapes:
+		if s.outline.get("tooltray", false) and not s.hidden:
+			var root: Node3D = s.node.get_node_or_null("TraySlots")
+			if root == null:
+				continue
+			for id in TRAY_TOOLS:
+				var mi: MeshInstance3D = root.get_node(id)
+				var want := not tool_in_hand(id)
+				if mi.visible != want:
+					mi.visible = want
+					if id == "pen" and want:
+						mi.material_override = _unlit(PEN_COLORS[pen_color])
+
+
+## Empty hand near a tool in a tray: pick it up. Returns true if it did.
+func tray_pick(c: Ctrl) -> bool:
+	var best := ""
+	var best_d := TRAY_REACH
+	for s: Shape in shapes:
+		if not s.outline.get("tooltray", false) or s.hidden:
+			continue
+		for i in TRAY_TOOLS.size():
+			var id: String = TRAY_TOOLS[i]
+			if tool_in_hand(id):
+				continue
+			var d := c.o.distance_to(s.node.transform * tray_slot(s, i))
+			if d < best_d:
+				best_d = d
+				best = id
+	if best == "":
+		return false
+	equip(c, best)
+	set_status("Picked up the %s. %s" % [held_name(c.tool), "Grip over the tray puts it back."])
+	return true
+
+
+## The tray your hand is over (inside its footprint, up to 30 cm above it), or null.
+func tray_under_hand(c: Ctrl):
+	for s: Shape in shapes:
+		if not s.outline.get("tooltray", false) or s.hidden:
+			continue
+		var sc := scale_of(s.type, s.dims)
+		var lp: Vector3 = s.node.transform.affine_inverse() * c.o
+		if absf(lp.x) < sc.x / 2.0 + 0.05 and absf(lp.z) < sc.z / 2.0 + 0.05 and lp.y > -sc.y / 2.0 and lp.y < sc.y / 2.0 + 0.30:
+			return s
+	return null
 
 
 # ---------------------------------------------------------------- eraser
