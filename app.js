@@ -181,7 +181,7 @@ function makeShape(type, dims, position, quaternion, name, outline) {
   const group = new THREE.Group();
   group.position.copy(position);
   if (quaternion) group.quaternion.copy(quaternion);
-  const color = COLORS[type];
+  const color = /^[0-9a-f]{6}$/i.test(outline?.color || '') ? parseInt(outline.color, 16) : COLORS[type];   // objects.csv color column
   if (type !== 'box' || !outline?.pts) outline = undefined;
   const wire = new THREE.LineSegments(outline ? outlineWire(outline) : WIRE_GEO[type], new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.95 }));
   const fill = new THREE.Mesh(UNIT_GEO[type], new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.06, depthWrite: false, side: THREE.DoubleSide }));
@@ -718,6 +718,7 @@ function parseObjects(text) {
     if (!row.name || !dims || Object.values(dims).some(v => !(v > 0))) { console.warn('objects.csv: skipped line', line); continue; }
     const item = { label: row.name, type, dims, note: row.note || '' };
     if (type === 'box' && row.outline) item.outline = parseOutline(row.outline, row.wheels, row.inner, dims.x * 1000, dims.y * 1000, dims.z * 1000);
+    if (/^#?[0-9a-f]{6}$/i.test(row.color || '')) { item.outline = item.outline || {}; item.outline.color = row.color.replace('#', '').toLowerCase(); }
     out.push(item);
   }
   return out;
@@ -785,7 +786,7 @@ function placePopup(p, pos) { p.mesh.position.copy(pos); p.mesh.lookAt(camera.ge
 function closePopup(p) { p.mesh.visible = false; p.open = false; p.hover = null; }
 
 function openPalette(c) {
-  const items = PALETTE.map((p, i) => ({ ...p, id: 'p' + i, sub: shortDims(p.type, p.dims), color: '#' + COLORS[p.type].toString(16).padStart(6, '0') }));
+  const items = PALETTE.map((p, i) => ({ ...p, id: 'p' + i, sub: shortDims(p.type, p.dims), color: '#' + (p.outline?.color || COLORS[p.type].toString(16).padStart(6, '0')) }));
   layoutPopup(palette, 'Objects', items, 6);
   c.updateMatrixWorld(true);
   const head = camera.getWorldPosition(new V3()), pos = new V3().setFromMatrixPosition(c.matrixWorld);
