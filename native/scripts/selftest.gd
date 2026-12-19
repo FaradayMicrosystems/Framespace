@@ -54,7 +54,7 @@ func run(m) -> void:
 	var c20 = main.PALETTE[labels.find("20ft container")]
 	check("20ft container is 6058 x 2438 x 2591 mm outside", is_equal_approx(c20.dims.x, 6.058) and is_equal_approx(c20.dims.y, 2.591), str(c20.dims))
 	check("Palette loaded from objects.csv (159 objects, in 11 categories; v0.53a: tool trays gone, the chest replaces them)", main.PALETTE.size() == 159 and main.categories().size() == 11 and main.PALETTE[0].cat == "Pallets & boxes", str(main.PALETTE.size()))
-	var gren_i := main.PALETTE.find_custom(func(pp): return pp.label == "Ineos Grenadier Station Wagon")
+	var gren_i: int = main.PALETTE.find_custom(func(pp): return pp.label == "Ineos Grenadier Station Wagon")
 	var gren_ok := false
 	if gren_i >= 0:
 		var gp: Dictionary = main.PALETTE[gren_i]
