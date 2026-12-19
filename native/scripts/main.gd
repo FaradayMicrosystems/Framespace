@@ -238,11 +238,21 @@ static func parse_objects(text: String) -> Array:
 		# mount: wall (sticks flat to a wall at any height) | ceiling (flush under the ceiling) |
 		# wallfloor (back flush to a wall, stands on the floor) | is-wall (a wall panel things mount onto)
 		var mt := String(row.get("mount", "")).to_lower()
+		var brect := []
+		if mt.begins_with("board:"):
+			# v0.50.1 "board:t/y0/y1/z0/z1" (mm): half-thickness of the writing face, its height range from the bottom, its width range from the side
+			var bv := mt.substr(6).split("/")
+			if bv.size() == 5:
+				brect = [bv[0].to_float() / (dims.x * 1000.0), bv[1].to_float() / (dims.y * 1000.0) - 0.5, bv[2].to_float() / (dims.y * 1000.0) - 0.5,
+					bv[3].to_float() / (dims.z * 1000.0) - 0.5, bv[4].to_float() / (dims.z * 1000.0) - 0.5]
+			mt = "board"
 		if type == "box" and mt in ["wall", "ceiling", "wallfloor", "is-wall", "board"]:
 			if not item.has("outline"):
 				item["outline"] = {}
 			if mt == "board":
 				item.outline["board"] = true     # v0.44 whiteboard: pens snap onto its faces
+				if not brect.is_empty():
+					item.outline["board_rect"] = brect
 			elif mt == "is-wall":
 				item.outline["wall"] = true
 			else:
@@ -393,6 +403,7 @@ class Ctrl:
 	var press_shape = null
 	var tool := ""                  # v0.44 held tool: tape | cutgun | copygun | pen:<colour> | eraser ("" = bare hand)
 	var tool_state := {}
+	var pen_dot: MeshInstance3D     # v0.50.1: dot on the whiteboard where the pen tip will draw
 	var tool_mesh: MeshInstance3D
 	var tool_fx: MeshInstance3D     # tape blade (content space)
 	var tool_lbl: Node3D
@@ -4975,6 +4986,7 @@ func _process(delta: float) -> void:
 		process_input(c, read_buttons(c))
 		if c.tool != "":
 			held_frame(c)
+		update_pen_dot(c)
 		var dr = c.drag
 		if dr != null:
 			match dr.type:
@@ -5749,7 +5761,7 @@ const PEN_NAMES := {"green": "Green", "red": "Red", "darkblue": "Dark blue", "bl
 const PEN_ORDER := ["green", "red", "darkblue", "black", "grey", "yellow"]
 const HELD_TIP := 0.10          # pens, eraser and the tape hook work 10 cm in front of the controller
 const PEN_STEP := 0.004         # a stroke point every 4 mm
-const PEN_WIDTHS := [0.003, 0.005, 0.008, 0.012, 0.016, 0.022, 0.03]
+const PEN_WIDTHS := [0.001, 0.0015, 0.002, 0.003, 0.005, 0.008, 0.012]   # v0.50.1: much thinner
 const BOARD_SNAP := 0.60        # v0.47: pen within 60 cm of a whiteboard face: the stroke goes flat onto the board
 const ERASER_R := 0.03
 const TAPE_REACH := 0.13        # the hook catches a real surface the pointer hits within 13 cm
@@ -5764,7 +5776,7 @@ const HELD_HINTS := {
 	"eraser": "Eraser: hold trigger and rub through drawings (3 cm around the tip). Undo brings them back. Stick click puts it away.",
 }
 var strokes: Array = []         # [{color, w, pts, board: Shape or null, node}] pts are content-local (board-local on a board)
-var pen_w := 0.008
+var pen_w := 0.002
 
 
 func held_items() -> Array:
@@ -5826,7 +5838,7 @@ func equip(c: Ctrl, t: String) -> void:
 	c.tool_mesh.material_override = _unlit(held_color(t))
 	c.node.add_child(c.tool_mesh)
 	if t.begins_with("pen:"):
-		set_status("%s pen: hold trigger to draw, it stays in the air. Near a whiteboard (10 cm) it goes flat onto the board. Stick up/down = thickness (%d mm). Stick click puts it away." % [PEN_NAMES[t.substr(4)], roundi(pen_w * 1000)])
+		set_status("%s pen: hold trigger to draw, it stays in the air. Within 60 cm of a whiteboard it goes flat onto the board, and a dot shows where the tip will draw. Stick up/down = thickness (%s mm). Stick click puts it away." % [PEN_NAMES[t.substr(4)], _mm(pen_w)])
 	else:
 		set_status(HELD_HINTS.get(t, ""))
 	haptic(c, 0.5, 0.04)
@@ -5927,7 +5939,7 @@ func held_frame(c: Ctrl) -> void:
 			var i := PEN_WIDTHS.find(pen_w)
 			i = clampi((i if i >= 0 else 2) + (1 if sy > 0 else -1), 0, PEN_WIDTHS.size() - 1)
 			pen_w = PEN_WIDTHS[i]
-			set_status("Pen thickness %d mm." % roundi(pen_w * 1000))
+			set_status("Pen thickness %s mm." % _mm(pen_w))
 			haptic(c, 0.2, 0.015)
 		if c.tool_state.get("drawing", false):
 			pen_hold(c)
@@ -6150,12 +6162,13 @@ func board_at(p: Vector3):
 			continue
 		var sc := scale_of(s.type, s.dims)
 		var lp: Vector3 = s.node.transform.affine_inverse() * p
-		var t := BOARD_T * sc.x
+		var br := board_rect(s)
+		var t: float = br[0] * sc.x
 		var gap := absf(lp.x) - t
-		var y0: float = BOARD_Y[0] * sc.y
-		var y1: float = BOARD_Y[1] * sc.y
-		var z0: float = BOARD_Z[0] * sc.z
-		var z1: float = BOARD_Z[1] * sc.z
+		var y0: float = br[1] * sc.y
+		var y1: float = br[2] * sc.y
+		var z0: float = br[3] * sc.z
+		var z1: float = br[4] * sc.z
 		if gap > BOARD_SNAP or lp.y < y0 - 0.02 or lp.y > y1 + 0.02 or lp.z < z0 - 0.02 or lp.z > z1 + 0.02:
 			continue
 		if gap < best_d:
@@ -6163,6 +6176,40 @@ func board_at(p: Vector3):
 			var side := 1.0 if lp.x >= 0.0 else -1.0
 			best = {"s": s, "local": Vector3(side * (t + 0.0015), clampf(lp.y, y0, y1), clampf(lp.z, z0, z1))}
 	return best
+
+
+func _mm(w: float) -> String:
+	var mm := w * 1000.0
+	return str(roundi(mm)) if is_equal_approx(mm, roundf(mm)) else "%.1f" % mm
+
+
+## v0.50.1: while a pen is near a whiteboard, a small dot sits on the board exactly where the stroke would land.
+func update_pen_dot(c: Ctrl) -> void:
+	var bh = board_at(held_tip(c)) if c.tool.begins_with("pen:") and c.ui == null else null
+	if bh == null:
+		if c.pen_dot != null and is_instance_valid(c.pen_dot):
+			c.pen_dot.visible = false
+		return
+	if c.pen_dot == null or not is_instance_valid(c.pen_dot):
+		c.pen_dot = MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.003
+		sm.height = 0.006
+		sm.radial_segments = 12
+		sm.rings = 6
+		c.pen_dot.mesh = sm
+		c.pen_dot.name = "PenTipDot"
+		content.add_child(c.pen_dot)
+	var col: Color = PEN_COLORS.get(c.tool.substr(4), Color.WHITE)
+	var m := c.pen_dot.material_override as StandardMaterial3D
+	if m == null or m.albedo_color != col:
+		m = _unlit(col, true)
+		m.render_priority = 6
+		c.pen_dot.material_override = m
+	c.pen_dot.scale = Vector3.ONE * ((pen_w + 0.002) / 0.006)   # dot grows with the line thickness
+	var s: Shape = bh.s
+	c.pen_dot.position = s.node.transform * bh.local
+	c.pen_dot.visible = true
 
 
 func pen_down(c: Ctrl) -> void:
@@ -6338,8 +6385,17 @@ func dress_board(s: Shape) -> void:
 		face.material_override = m
 		s.node.add_child(face)
 	var sc := scale_of(s.type, s.dims)
-	(face.mesh as BoxMesh).size = Vector3(BOARD_T * 2.0 * sc.x, (BOARD_Y[1] - BOARD_Y[0]) * sc.y, (BOARD_Z[1] - BOARD_Z[0]) * sc.z)
-	face.position = Vector3(0, (BOARD_Y[0] + BOARD_Y[1]) / 2.0 * sc.y, (BOARD_Z[0] + BOARD_Z[1]) / 2.0 * sc.z)
+	var br := board_rect(s)
+	(face.mesh as BoxMesh).size = Vector3(br[0] * 2.0 * sc.x, (br[2] - br[1]) * sc.y, (br[4] - br[3]) * sc.z)
+	face.position = Vector3(0, (br[1] + br[2]) / 2.0 * sc.y, (br[3] + br[4]) / 2.0 * sc.z)
+
+
+## Writing area as fractions of the box: [half-thickness, y0, y1, z0, z1]. Default = the mobile whiteboard.
+func board_rect(s: Shape) -> Array:
+	var br = s.outline.get("board_rect")
+	if br is Array and br.size() == 5:
+		return br
+	return [BOARD_T, BOARD_Y[0], BOARD_Y[1], BOARD_Z[0], BOARD_Z[1]]
 
 
 # ---------------------------------------------------------------- eraser

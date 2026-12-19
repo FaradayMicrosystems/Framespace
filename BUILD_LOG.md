@@ -257,3 +257,6 @@ A rough, conventional estimate for the same scope by one experienced WebXR devel
 
 ## v0.50 (2026-12-19)
 - 20:40 (Brisbane), by voice: pens are now green, red, dark blue, black, darker grey and yellow (white and light blue gone). AI: code, self-test (447/447), release.
+
+## v0.50.1 (2026-12-20)
+- 07:00 (Brisbane), by voice: much thinner pen lines (default 2 mm, was 8 mm), a dot on the whiteboard where the pen tip will draw (pen colour, sized to the line), and a hand-held A1 whiteboard notepad. Whiteboards can now declare their own writing area in objects.csv. ETA given: 60 min. AI: code, 7 new self-tests, release.
