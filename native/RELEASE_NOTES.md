@@ -1,5 +1,21 @@
-# Framespace 0.54.0 (Quest 3): hands-on workshop
+# Framespace 0.54.1 (Quest 3): bug fixes
 
+**Install:** sideload `framespace.apk` over the version you have. Your rooms are kept.
+
+- **Undo / Redo split:** X (left hand) = Undo, A (right hand) = Redo. One tap each, no holding.
+- **Gun delete is quicker:** a full trigger pull now deletes after 90 ms (was 100 ms).
+
+## Test on the headset
+1. Place something, tap X: gone. Tap A: back.
+2. Gun on DELETE: full pull. Does it feel right now?
+
+**Feedback I need:** pass or fail for each, and whether 90 ms is the sweet spot.
+
+---
+
+Everything from 0.54.0 is below.
+
+## 0.54.0
 **Install:** sideload `framespace.apk` over the version you have. Your rooms are kept.
 
 0.53a turned the menus into a tool chest. 0.54.0 makes the chest behave like real furniture.

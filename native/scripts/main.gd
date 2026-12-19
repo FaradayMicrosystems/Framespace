@@ -9,7 +9,7 @@ extends Node3D
 const UIPanel := preload("res://scripts/ui_panel.gd")
 const SceneAnchorScene := preload("res://scene_anchor.tscn")
 
-const BUILD := "0.54.0"
+const BUILD := "0.54.1"
 const MIN_SIZE := 0.01        # 1 cm smallest dimension
 const SNAP_POINT := 0.025     # tape points snap to corners/points within 2.5 cm
 const CLIP_MAX := 5
@@ -3266,7 +3266,8 @@ func process_input(c: Ctrl, b: Dictionary) -> void:
 		c.latch_x = true
 
 
-## v0.53a: no pop-up menus. X / A: tap = Undo, hold (0.6 s) = Redo. Y / B: calls the tool chest over to you.
+## v0.53a: no pop-up menus. Y / B: calls the tool chest over to you.
+## 0.54.1: X (left hand) = Undo, A (right hand) = Redo. One button each, no hold.
 const REDO_HOLD := 0.6
 
 func face_button(c: Ctrl, k: String, is_down: bool, is_up: bool, now: float) -> void:
@@ -3279,7 +3280,7 @@ func face_button(c: Ctrl, k: String, is_down: bool, is_up: bool, now: float) -> 
 		var held: float = now - float(c.face_press[k])
 		c.face_press[k] = -1.0
 		if k == "low":
-			if held >= REDO_HOLD:
+			if c.hand == "right":
 				redo()
 			else:
 				undo()
@@ -5846,7 +5847,7 @@ var pen_w := 0.002
 var pen_color := "green"        # v0.51: one pen; stick left / right changes colour
 const GUN_MODES := ["cut", "copy", "delete", "pin", "rename", "save", "hide"]   # v0.53a: + rename, save, hide
 const DELETE_PULL := 0.95       # v0.52: Delete needs the trigger pulled all the way...
-const DELETE_HOLD := 0.10       # ...and held there 100 ms
+const DELETE_HOLD := 0.09       # ...and held there 90 ms (0.54.1, was 100)
 const GUN_COLORS := {"cut": Color("ff9f43"), "copy": Color("4dd9ff"), "delete": Color("ff2d2d"), "pin": Color("b388ff"),
 	"rename": Color("7cff6b"), "save": Color("ffe14d"), "hide": Color("9aa0a6")}
 
