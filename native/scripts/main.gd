@@ -9,7 +9,7 @@ extends Node3D
 const UIPanel := preload("res://scripts/ui_panel.gd")
 const SceneAnchorScene := preload("res://scene_anchor.tscn")
 
-const BUILD := "0.53a"
+const BUILD := "0.54.0"
 const MIN_SIZE := 0.01        # 1 cm smallest dimension
 const SNAP_POINT := 0.025     # tape points snap to corners/points within 2.5 cm
 const CLIP_MAX := 5
@@ -435,6 +435,7 @@ class Ctrl:
 
 # ---------------------------------------------------------------- state
 var units := "metric"
+var parked: Array = []          # 0.53.1: tools let go in mid-air: {t, state, node}
 var mode := "select"           # select | a MEASURE_TOOLS entry | an EDIT_TOOLS entry
 var grid := 0.01               # metres; 0 = off
 var room_visible := true
@@ -3180,7 +3181,9 @@ func process_input(c: Ctrl, b: Dictionary) -> void:
 
 	# v0.53a: no Tools menu. Stick click = back to bare hands: puts the held tool away, or ends a pointer mode.
 	if down.call("stick") and c.tool != "":
-		unequip(c)                  # v0.44: stick click puts the held tool away
+		held_grip_down(c)           # 0.53.1: grip now holds the tool, so its old grip action (retract, finish, undo corner, empty) is on stick click
+	if up.call("grip") and c.tool != "" and c.drag == null and c.ui == null and c.has_meta("grip_held_tool"):
+		release_tool(c)             # 0.53.1: let go of the grip and the tool stays in the air (or goes back in the drawer)
 	elif down.call("stick") and c.drag == null:
 		if mode != "select":
 			set_tool("select", false)
@@ -3236,8 +3239,8 @@ func process_input(c: Ctrl, b: Dictionary) -> void:
 		var tp2 := cursor_point(c, b.get("grip", false))
 		if pending.size() == 1 and now - c.stroke_t0 > 0.3 and tp2.distance_to(t0p) > 0.03:
 			add_pending_point(tp2)        # held and dragged: let go = the other end
-	if up.call("trigger"):
-		chest.trigger_up(c)
+	if up.call("trigger") or up.call("grip"):
+		chest.trigger_up(c)         # 0.53.1: a full-grip tap on a mini ends when either is let go
 	if up.call("trigger") and c.tool != "":
 		held_trigger_up(c)
 	if up.call("trigger"):
@@ -3313,6 +3316,8 @@ func on_trigger_down(c: Ctrl, b: Dictionary) -> void:
 				haptic(c, 0.4, 0.03)
 				run_tool(id)
 		return
+	if c.drag == null and c.btn.get("grip", false) and grab_parked(c):
+		return                      # 0.53.1: full grip on a floating tool picks it up
 	if c.drag == null and chest.trigger_down(c):
 		return                      # v0.53a: drawer handles, minis and the Tools drawer
 	if c.tool != "" and c.drag == null:
@@ -3475,6 +3480,8 @@ func on_grip_down(c: Ctrl, b: Dictionary) -> void:
 	if c.ui != null and c.ui.panel == tray:
 		grab_from_tray(c, c.ui.id, "grip")
 		return
+	if c.ui == null and c.drag == null and c.btn.get("trigger", false) and grab_parked(c):
+		return                      # 0.53.1: full grip on a floating tool picks it up
 	if c.ui == null and c.drag == null and chest.grip_down(c):
 		return                      # v0.53a: pull a drawer, slide the chest, or put a tool back
 	if c.ui == null and c.drag == null:
@@ -5947,6 +5954,85 @@ func unequip(c: Ctrl, announce := true) -> void:
 	if announce:
 		set_status("Put the %s away. Rotate/Move." % held_name(was))
 		haptic(c, 0.3, 0.02)
+
+
+## 0.53.1: let go of a tool. Over the open Tools drawer it goes back; anywhere else it stays floating right there.
+func release_tool(c: Ctrl) -> void:
+	c.remove_meta("grip_held_tool")
+	if chest.over_tools(c):
+		chest._put_back(c)
+		return
+	park_tool(c)
+
+
+func park_tool(c: Ctrl) -> void:
+	if c.tool == "" or c.tool_mesh == null:
+		return
+	var t := c.tool
+	var st := {"gmode": c.tool_state.get("gmode", "cut")} if t == "gun" else {}
+	var n := MeshInstance3D.new()
+	n.name = "Parked_" + t.replace(":", "_")
+	n.mesh = c.tool_mesh.mesh
+	n.material_override = c.tool_mesh.material_override
+	content.add_child(n)
+	n.global_transform = c.tool_mesh.global_transform
+	parked.append({"t": t, "state": st, "node": n})
+	unequip(c, false)
+	set_status("Left the %s in the air. Full grip on it to pick it up again; Reset tools in the Tools drawer tidies them away." % held_name(t))
+	haptic(c, 0.25, 0.02)
+
+
+## Full grip (grip + trigger) with your hand on a floating tool picks it back up. Returns true if it did.
+func grab_parked(c: Ctrl) -> bool:
+	if c.tool != "":
+		return false
+	var best := -1
+	var best_d := 0.12
+	for i in parked.size():
+		var n: Node3D = parked[i].node
+		if not is_instance_valid(n):
+			continue
+		var d := content.to_local(n.global_position).distance_to(c.o)
+		if d < best_d:
+			best_d = d
+			best = i
+	if best < 0:
+		return false
+	var pk: Dictionary = parked[best]
+	parked.remove_at(best)
+	pk.node.queue_free()
+	var t: String = pk.t
+	if t.begins_with("pen:"):
+		pen_color = t.substr(4)
+		equip(c, "pen")
+	else:
+		equip(c, t)
+		if t == "gun" and pk.state.has("gmode"):
+			gun_set_mode(c, pk.state.gmode)
+	c.set_meta("grip_held_tool", true)
+	return true
+
+
+## Every floating tool and every tool in a hand goes back in the chest.
+func reset_tools() -> void:
+	for pk in parked:
+		if is_instance_valid(pk.node):
+			pk.node.queue_free()
+	parked.clear()
+	for k in ctrls:
+		if k.tool != "":
+			unequip(k, false)
+			k.remove_meta("grip_held_tool")
+	set_status("Tools reset: all back in the Tools drawer.")
+
+
+func tool_out(id: String) -> bool:      # in a hand or floating somewhere
+	if tool_in_hand(id):
+		return true
+	for pk in parked:
+		if pk.t == id or (id == "pen" and String(pk.t).begins_with("pen:")):
+			return true
+	return false
 
 
 func held_name(t: String) -> String:

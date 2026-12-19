@@ -1688,7 +1688,7 @@ func run(m) -> void:
 	var q53_settle_ch := func() -> void:
 		for _k in 40:
 			q53_ch.update(0.05)
-	check("v0.53a: the tool chest stands in the room: 2 m x 600 mm, 6 drawers, AR Workshop badge on top", q53_ch.root.visible and q53_ch.drawers.size() == 6 and is_equal_approx(q53_ch.W, 2.0) and is_equal_approx(q53_ch.D, 0.6) and q53_ch.root.get_node("Badge").text == "FRAMESPACE AR WORKSHOP")
+	check("v0.53a: the tool chest stands in the room: 2 m x 600 mm, 6 drawers, AR Workshop badge on top", q53_ch.root.visible and q53_ch.drawers.size() == 6 and is_equal_approx(q53_ch.W, 2.0) and is_equal_approx(q53_ch.D, 0.6) and q53_ch.root.get_node("Badge").text.replace(" ", "") == "FRAMESPACEARWORKSHOP")
 	var q53_n_objs := 0
 	for di in 6:
 		for it in q53_ch.items_for(di):
@@ -1697,7 +1697,10 @@ func run(m) -> void:
 	check("...every object in objects.csv is in a drawer (159)", q53_n_objs == main.PALETTE.size(), str(q53_n_objs))
 	check("...no tool trays anywhere (the chest replaces them)", not main.PALETTE.any(func(pp): return pp.get("outline", {}).get("tooltray", false)))
 	var q53_tools_items: Array = q53_ch.items_for(0)
-	check("...Tools drawer: 7 held tools, the 2 whiteboards, 15 pointer modes", q53_tools_items.size() == 24 and q53_tools_items.filter(func(it): return it.kind == "tool").size() == 7 and q53_tools_items.filter(func(it): return it.kind == "mode").size() == 15, str(q53_tools_items.size()))
+	check("...Tools drawer: 7 held tools and the 2 whiteboards (0.53.1: the mode squares moved to the back strip)", q53_tools_items.size() == 9 and q53_tools_items.filter(func(it): return it.kind == "tool").size() == 7 and q53_tools_items.filter(func(it): return it.kind == "mode").is_empty(), str(q53_tools_items.size()))
+	check("0.53.1: a strip along the back of the top holds 16 mode squares (Hands ... Drop)", q53_ch.strip_btns.size() == 16 and q53_ch.MODES[0][0] == "select" and q53_ch.MODES[-1][0] == "drop" and q53_ch.strip.position.z < 0.0)
+	var q531_badge: Label3D = q53_ch.root.get_node("Badge")
+	check("0.53.1: badge lettering smaller and spaced out", q531_badge.pixel_size < 0.0011 and q531_badge.text.contains("F R A M E"))
 	var q53_hk = main.ctrls[1]
 	q53_hk.drag = null
 	q53_hk.ui = null
@@ -1706,33 +1709,66 @@ func run(m) -> void:
 	q53_hk.btn = {}
 	q53_hk.d = Vector3.UP
 	q53_hk.o = q53_ch.root.transform * Vector3(0.3, q53_ch._handle_y(0), q53_ch.D / 2.0 + 0.03)
-	check("...trigger on a drawer handle opens it", q53_ch.trigger_down(q53_hk) and q53_ch.drawers[0].goal > 0.4)
+	check("0.53.1: a click on a drawer handle does NOT open it (you open drawers by hand)", q53_ch.trigger_down(q53_hk) and q53_ch.drawers[0].goal < 0.01)
+	var q531_pull := func(di: int, dz: float) -> void:
+		q53_hk.o = q53_ch.root.transform * Vector3(0.3, q53_ch._handle_y(di), q53_ch.D / 2.0 + 0.03 + q53_ch.drawers[di].ext)
+		q53_ch.grip_down(q53_hk)
+		q53_hk.o += q53_ch.root.transform.basis * Vector3(0, 0, dz)
+		q53_ch.update_drag(q53_hk, q53_hk.drag, 0.016)
+		q53_hk.drag = null
+	q531_pull.call(0, 0.5)
+	check("...grip the handle and pull: it opens", q53_ch.drawers[0].goal > 0.4)
 	q53_settle_ch.call()
-	check("...it slides out 45 cm and shows its minis", absf(q53_ch.drawers[0].ext - 0.45) < 0.002 and q53_ch.drawers[0].minis.visible and q53_ch.drawers[0].minis.get_child_count() == 24)
+	check("...it slides out 45 cm and shows its minis", absf(q53_ch.drawers[0].ext - 0.45) < 0.002 and q53_ch.drawers[0].minis.visible and q53_ch.drawers[0].minis.get_child_count() == 10 and q53_ch.drawers[0].minis.get_node("ResetTools") != null)
 	var q53_mini_at := func(di: int, idx: int) -> Vector3:
 		var mi = q53_ch.drawers[di].minis.get_node("M%d" % idx)
 		return q53_ch.root.transform * (mi.position + Vector3(0, 0, q53_ch.drawers[di].ext))
 	q53_hk.o = q53_mini_at.call(0, 1) + Vector3(0, 0.02, 0)
-	check("...hand on the gun mini: trigger picks the gun up", q53_ch.trigger_down(q53_hk) and q53_hk.tool == "gun")
+	q53_hk.btn = {"trigger": true}
+	check("0.53.1: trigger alone on the gun mini does NOT pick it up", q53_ch.trigger_down(q53_hk) and q53_hk.tool == "")
+	q53_hk.btn = {"trigger": true, "grip": true}
+	check("...a full grip (grip + trigger) picks the gun up", q53_ch.trigger_down(q53_hk) and q53_hk.tool == "gun")
 	q53_ch.update(0.05)
 	check("...and it's gone from the drawer while in your hand", not q53_ch.drawers[0].minis.get_node("M1").visible and q53_ch.drawers[0].minis.get_node("M0").visible)
 	check("...grip over the open Tools drawer puts it back", q53_ch.grip_down(q53_hk) and q53_hk.tool == "")
 	q53_ch.update(0.05)
 	check("...and it's back in the drawer", q53_ch.drawers[0].minis.get_node("M1").visible)
-	q53_hk.o = q53_mini_at.call(0, 7 + 2 + 8) + Vector3(0, 0.01, 0)
+	# 0.53.1: let go of a tool in mid-air: it stays there. Pens: as many as you like.
+	q53_hk.btn = {"trigger": true, "grip": true}
+	q53_hk.o = q53_mini_at.call(0, 2) + Vector3(0, 0.02, 0)
+	main.pen_color = "green"
 	q53_ch.trigger_down(q53_hk)
-	check("...a mode card (Circle 3-pt) turns that mode on", main.mode == "circle")
-	q53_hk.o = q53_mini_at.call(0, 9) + Vector3(0, 0.01, 0)
+	var q531_pen1: String = q53_hk.tool
+	check("0.53.1: full grip on the pen mini: a pen in your hand", q531_pen1.begins_with("pen:"))
+	q53_hk.o += Vector3(0, 0.5, 0.6)
+	main.release_tool(q53_hk)
+	check("...let go in the air: the pen stays floating there", q53_hk.tool == "" and main.parked.size() == 1 and main.parked[0].node.is_inside_tree())
+	q53_ch.update(0.05)
+	check("...the pen mini is still in the drawer (take another)", q53_ch.drawers[0].minis.get_node("M2").visible)
+	main.pen_color = "red"
+	q53_hk.o = q53_mini_at.call(0, 2) + Vector3(0, 0.02, 0)
 	q53_ch.trigger_down(q53_hk)
-	check("...the Hands card goes back to grab and move", main.mode == "select")
+	check("...a second pen, in another colour", q53_hk.tool == "pen:red" and q531_pen1 != "pen:red", q53_hk.tool + " " + q531_pen1)
+	q53_hk.o += Vector3(0.3, 0.5, 0.6)
+	main.release_tool(q53_hk)
+	check("...both pens float side by side", main.parked.size() == 2)
+	q53_hk.o = main.content.to_local(main.parked[0].node.global_position)
+	check("...full grip on a floating pen picks that pen back up, colour and all", main.grab_parked(q53_hk) and q53_hk.tool == q531_pen1 and main.parked.size() == 1)
+	q53_hk.btn = {}
+	check("...pointer on RESET TOOLS at the back of the Tools drawer, click", true)
+	q53_hk.o = q53_ch.root.transform * Vector3(0, q53_ch._floor_y(0) + 0.3, q53_ch.RESET_Z + q53_ch.drawers[0].ext + 0.3)
+	q53_hk.d = (q53_ch.root.transform.basis * Vector3(0, -0.3, -0.3)).normalized()
+	main.unequip(q53_hk, false)
+	check("...RESET TOOLS: every tool back in the chest, nothing floating", q53_ch.over_reset(q53_hk) and q53_ch.trigger_down(q53_hk) and main.parked.is_empty() and q53_hk.tool == "" and not main.tool_out("pen"))
+	q53_hk.d = Vector3.UP
 	# Open the Pallets drawer by its handle: the Tools drawer closes (one at a time).
-	q53_hk.o = q53_ch.root.transform * Vector3(-0.2, q53_ch._handle_y(1), q53_ch.D / 2.0 + 0.03 + q53_ch.drawers[1].ext)
-	q53_ch.trigger_down(q53_hk)
+	q531_pull.call(1, 0.5)
 	q53_settle_ch.call()
 	check("...opening another drawer closes the first", q53_ch.is_open(1) and not q53_ch.is_open(0) and q53_ch.drawers[0].ext < 0.01)
 	var q53_pal_items: Array = q53_ch.drawers[1].items
 	check("...Pallets · Containers · Vehicles drawer holds those 41 objects", q53_pal_items.size() == 41 and main.PALETTE[q53_pal_items[0].id].cat == "Pallets & boxes", str(q53_pal_items.size()))
 	var q53_ns0: int = main.shapes.size()
+	q53_hk.btn = {"trigger": true, "grip": true}
 	q53_hk.o = q53_mini_at.call(1, 0)
 	q53_ch.trigger_down(q53_hk)
 	q53_ch.trigger_up(q53_hk)
@@ -1745,7 +1781,7 @@ func run(m) -> void:
 	var q53_st2 = main.shapes[-1]
 	check("...tap again: the next one stacks on top", main.shapes.size() == q53_ns0 + 2 and Vector2(q53_st2.node.position.x, q53_st2.node.position.z).distance_to(Vector2(q53_st1.node.position.x, q53_st1.node.position.z)) < 0.01 and q53_st2.node.position.y > q53_st1.node.position.y + 0.05, "%s %s" % [q53_st1.node.position, q53_st2.node.position])
 	check("...the stack rides on the bottom one (grab it, carry them all)", main.riders_of(q53_st1).has(q53_st2))
-	q53_hk.btn = {"trigger": true}
+	q53_hk.btn = {"trigger": true, "grip": true}
 	q53_hk.d = Vector3(0, 0, 1)
 	q53_ch.trigger_down(q53_hk)
 	q53_hk.o += Vector3(0, 0.05, 0.12)
@@ -1768,8 +1804,48 @@ func run(m) -> void:
 	q53_hk.o += Vector3(1.0, 0.3, -0.5)
 	q53_ch.update_drag(q53_hk, q53_hk.drag, 0.016)
 	check("...it slides with your hand, staying on the floor", q53_ch.root.position.distance_to(Vector3(81, 0, 79.5)) < 0.001, str(q53_ch.root.position))
+	# 0.53.1: second hand on the other end: the chest turns with your hands.
+	var q531_h2 = main.ctrls[0]
+	q531_h2.drag = null
+	q531_h2.ui = null
+	q531_h2.tool = ""
+	q531_h2.btn = {}
+	q531_h2.d = Vector3.DOWN
+	q531_h2.o = q53_ch.root.transform * Vector3(-0.9, q53_ch.TOP + 0.08, -q53_ch.D / 2.0 - 0.04)
+	check("0.53.1: grip the rails with the other hand too: both hands hold the chest", q53_ch.grip_down(q531_h2) and q531_h2.drag != null and q531_h2.drag.type == "chest")
+	var q531_yaw0: float = q53_ch.root.rotation.y
+	q53_ch.update_drag(q53_hk, q53_hk.drag, 0.016)
+	q53_ch.update_drag(q531_h2, q531_h2.drag, 0.016)
+	var q531_mid: Vector3 = (q53_hk.o + q531_h2.o) / 2.0
+	var q531_rel: Vector3 = q53_ch.local(q53_hk.o)
+	var q531_turn := Basis(Vector3.UP, deg_to_rad(30.0))
+	q53_hk.o = q531_mid + q531_turn * (q53_hk.o - q531_mid)
+	q531_h2.o = q531_mid + q531_turn * (q531_h2.o - q531_mid)
+	q53_ch.update_drag(q53_hk, q53_hk.drag, 0.016)
+	q53_ch.update_drag(q531_h2, q531_h2.drag, 0.016)
+	check("...swing both hands 30 degrees round and the chest turns 30 degrees with them", absf(wrapf(q53_ch.root.rotation.y - q531_yaw0 - deg_to_rad(30.0), -PI, PI)) < 0.01, str(rad_to_deg(q53_ch.root.rotation.y - q531_yaw0)))
+	check("...your hand stays on the same spot of the rail (no slipping)", q53_ch.local(q53_hk.o).distance_to(q531_rel) < 0.01 and is_zero_approx(q53_ch.root.position.y), str(q53_ch.local(q53_hk.o)))
+	q531_h2.drag = null
+	var q531_p1: Vector3 = q53_ch.root.position
+	q53_ch.update_drag(q53_hk, q53_hk.drag, 0.016)
+	check("...let go with one hand: no jump, it carries on one-handed", q53_ch.root.position.distance_to(q531_p1) < 0.001)
 	q53_hk.drag = null
-	check("...where it stands is saved with the room", main.room_data().has("chest") and absf(main.room_data().chest.pos[0] - 81.0) < 0.001)
+	q53_ch.update(0.016)
+	# 0.53.1: click a mode square on the back strip.
+	main.set_tool("select", false)
+	q53_hk.tool = ""
+	q53_hk.d = Vector3.DOWN
+	q53_hk.o = q53_ch.root.transform * (q53_ch.strip.transform * Vector3(q53_ch.strip_x(6), 0.01, 0))
+	check("0.53.1: reach to the back strip and click Trace: Trace on", q53_ch.find_strip(q53_hk) == 6 and q53_ch.trigger_down(q53_hk) and main.mode == "trace", main.mode)
+	check("...its square lights up", q53_ch.strip_btns[6].material_override.albedo_color.is_equal_approx(q53_ch.C_HOVER))
+	q53_ch.trigger_down(q53_hk)
+	check("...click it again: back to Hands", main.mode == "select")
+	q53_hk.o = q53_ch.root.transform * Vector3(0, q53_ch.TOP + 0.9, 1.2)
+	q53_hk.d = ((q53_ch.root.transform * (q53_ch.strip.transform * Vector3(q53_ch.strip_x(15), 0, 0))) - q53_hk.o).normalized()
+	check("...or point at Drop from in front and click", q53_ch.find_strip(q53_hk) == 15 and q53_ch.trigger_down(q53_hk) and main.mode == "drop", main.mode)
+	main.set_tool("select", false)
+	q53_hk.d = Vector3.UP
+	check("...where it stands is saved with the room", main.room_data().has("chest") and absf(main.room_data().chest.pos[0] - main.chest.root.position.x) < 0.001)
 	for dd in q53_ch.drawers:
 		dd.goal = 0.0
 	q53_settle_ch.call()
@@ -1844,7 +1920,8 @@ func run(m) -> void:
 	sp4.stick = true
 	main.process_input(hc, sp4)
 	main.process_input(hc, nb4.duplicate())
-	check("Stick click puts the held tool away (no menu)", hc.tool == "" and hc.tool_mesh == null and not main.menu.is_open)
+	check("0.54.0: stick click with a tool is its extra action, not 'put away' (you let go of the grip for that); no menu", hc.tool == "gun" and not main.menu.is_open)
+	main.unequip(hc, false)
 	hc.btn = {}
 	hc.target = null
 	# Clear all takes the air drawings too; Undo brings them back.
