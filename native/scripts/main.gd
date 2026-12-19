@@ -9,7 +9,7 @@ extends Node3D
 const UIPanel := preload("res://scripts/ui_panel.gd")
 const SceneAnchorScene := preload("res://scene_anchor.tscn")
 
-const BUILD := "0.49"
+const BUILD := "0.50"
 const MIN_SIZE := 0.01        # 1 cm smallest dimension
 const SNAP_POINT := 0.025     # tape points snap to corners/points within 2.5 cm
 const CLIP_MAX := 5
@@ -5740,9 +5740,13 @@ func export_glb(data: Dictionary, path: String) -> bool:
 # five pens, an eraser. Stick click puts it away. A whiteboard (Tools tab) catches pen strokes: within
 # 10 cm of its face they snap flat onto it and move with it. Drawings and tape measurements save with the room.
 const TOOLS_CAT := "Tools"
-const PEN_COLORS := {"green": Color("39d353"), "red": Color("ff3b3b"), "lightblue": Color("7fd4ff"), "white": Color("ffffff"), "grey": Color("9aa0a6")}
-const PEN_NAMES := {"green": "Green", "red": "Red", "lightblue": "Light blue", "white": "White", "grey": "Grey"}
-const PEN_ORDER := ["green", "red", "lightblue", "white", "grey"]
+# v0.50: black replaces white, dark blue replaces light blue, grey is darker, yellow added.
+# White / light blue stay in the colour list so drawings saved with them still load.
+const PEN_COLORS := {"green": Color("39d353"), "red": Color("ff3b3b"), "darkblue": Color("1f4fd1"), "black": Color("000000"),
+	"grey": Color("5f6368"), "yellow": Color("ffd60a"), "lightblue": Color("7fd4ff"), "white": Color("ffffff")}
+const PEN_NAMES := {"green": "Green", "red": "Red", "darkblue": "Dark blue", "black": "Black", "grey": "Grey", "yellow": "Yellow",
+	"lightblue": "Light blue", "white": "White"}
+const PEN_ORDER := ["green", "red", "darkblue", "black", "grey", "yellow"]
 const HELD_TIP := 0.10          # pens, eraser and the tape hook work 10 cm in front of the controller
 const PEN_STEP := 0.004         # a stroke point every 4 mm
 const PEN_WIDTHS := [0.003, 0.005, 0.008, 0.012, 0.016, 0.022, 0.03]

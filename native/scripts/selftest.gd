@@ -1492,7 +1492,7 @@ func run(m) -> void:
 	for i in main.PALETTE.size():
 		if main.PALETTE[i].label.begins_with("Whiteboard"):
 			wbi = i
-	check("v0.44 Tools tab: tape, cut gun, copy gun, 5 pens, eraser, whiteboard, pointer modes, draw tools, grid", tt_ids.slice(0, 9) == ["tool:tape", "tool:cutgun", "tool:copygun", "tool:pen:green", "tool:pen:red", "tool:pen:lightblue", "tool:pen:white", "tool:pen:grey", "tool:eraser"] and tt_ids.has("obj:%d" % wbi) and tt_ids.has("mode:select") and not tt_ids.has("mode:tape") and not tt_ids.has("mode:area") and not tt_ids.has("mode:volume") and tt_ids.has("side:box") and tt_ids.has("side:trace") and tt_ids.has("mode:grid"), str(tt_ids))
+	check("v0.50 Tools tab: tape, cut gun, copy gun, 6 pens (green, red, dark blue, black, dark grey, yellow), eraser, whiteboard, pointer modes, draw tools, grid", tt_ids.slice(0, 10) == ["tool:tape", "tool:cutgun", "tool:copygun", "tool:pen:green", "tool:pen:red", "tool:pen:darkblue", "tool:pen:black", "tool:pen:grey", "tool:pen:yellow", "tool:eraser"] and not tt_ids.has("tool:pen:white") and not tt_ids.has("tool:pen:lightblue") and main.PEN_COLORS.grey.v < 0.45 and tt_ids.has("obj:%d" % wbi) and tt_ids.has("mode:select") and not tt_ids.has("mode:tape") and not tt_ids.has("mode:area") and not tt_ids.has("mode:volume") and tt_ids.has("side:box") and tt_ids.has("side:trace") and tt_ids.has("mode:grid"), str(tt_ids))
 	main.scroll_tray(2)
 	check("v0.48: Tools tab shows everything, 4 wide, no scrolling", main.tray_items().size() == tt_ids.size() and main.tray_count() == tt_ids.size() and main.tray_scroll == 0 and main.TRAY_COLS == 4, str(main.tray_items().size()))
 	main.tray_page = "custom"
