@@ -1731,7 +1731,7 @@ func run(m) -> void:
 	q53_settle_ch.call()
 	check("...opening another drawer closes the first", q53_ch.is_open(1) and not q53_ch.is_open(0) and q53_ch.drawers[0].ext < 0.01)
 	var q53_pal_items: Array = q53_ch.drawers[1].items
-	check("...Pallets · Containers · Vehicles drawer holds those 40 objects", q53_pal_items.size() == 40 and main.PALETTE[q53_pal_items[0].id].cat == "Pallets & boxes", str(q53_pal_items.size()))
+	check("...Pallets · Containers · Vehicles drawer holds those 41 objects", q53_pal_items.size() == 41 and main.PALETTE[q53_pal_items[0].id].cat == "Pallets & boxes", str(q53_pal_items.size()))
 	var q53_ns0: int = main.shapes.size()
 	q53_hk.o = q53_mini_at.call(1, 0)
 	q53_ch.trigger_down(q53_hk)
