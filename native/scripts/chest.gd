@@ -26,6 +26,7 @@ const TAP_MAX := 0.4
 const C_CHEST := Color("7fd4ff")
 const C_BADGE := Color("00e5ff")
 const C_HOVER := Color("ffe14d")
+const RESET_Z := -D / 2.0 + 0.07  # 0.53.1: RESET TOOLS bar along the back of the Tools drawer
 
 # Which palette categories live in which drawer. Categories not listed go in the last objects drawer.
 const LAYOUT := [
@@ -433,6 +434,24 @@ func rebuild(i: int) -> void:
 		mi.position = cp + Vector3(0, lift, 0)
 		mi.set_meta("item", k)
 		dr.minis.add_child(mi)
+	if LAYOUT[i].get("kind", "") == "tools":
+		var rb := MeshInstance3D.new()
+		rb.name = "ResetTools"
+		var rv := PackedVector3Array()
+		_box(rv, Vector3.ZERO, Vector3(0.25, 0.0, 0.03))
+		rb.mesh = m._lines_mesh(rv)
+		rb.material_override = m._unlit(Color("ff7a45"))
+		rb.position = Vector3(0, _floor_y(i) + 0.01, RESET_Z)
+		var rl := Label3D.new()
+		rl.text = "RESET TOOLS"
+		rl.font_size = 48
+		rl.pixel_size = 0.0006
+		rl.outline_size = 6
+		rl.outline_modulate = Color(0, 0, 0, 0.8)
+		rl.rotation = Vector3(-PI / 2.0 + 0.5, 0, 0)
+		rl.position = Vector3(0, 0.003, 0)
+		rb.add_child(rl)
+		dr.minis.add_child(rb)
 	_refresh_tools(i)
 
 
@@ -449,9 +468,11 @@ func _refresh_tools(i: int) -> void:
 		return
 	var dr: Dictionary = drawers[i]
 	for mi in dr.minis.get_children():
+		if not mi.has_meta("item"):
+			continue
 		var it: Dictionary = dr.items[int(mi.get_meta("item"))]
 		if it.kind == "tool":
-			mi.visible = not m.tool_in_hand(it.id)
+			mi.visible = it.id == "pen" or not m.tool_out(it.id)   # 0.53.1: as many pens as you like
 			if it.id == "pen":
 				mi.material_override = m._unlit(m.PEN_COLORS[m.pen_color])
 		elif it.kind == "mode":
@@ -515,7 +536,7 @@ func find_item(c) -> Dictionary:
 	var best := -1
 	var best_d := HAND_REACH
 	for mi in dr.minis.get_children():
-		if not mi.visible:
+		if not mi.visible or not mi.has_meta("item"):
 			continue
 		var d: float = lp.distance_to(mi.position)
 		if d < best_d:
@@ -535,7 +556,7 @@ func find_item(c) -> Dictionary:
 	var hit := lo + ld * tt - Vector3(0, 0, dr.ext)
 	best_d = CELL * 0.55
 	for mi in dr.minis.get_children():
-		if not mi.visible:
+		if not mi.visible or not mi.has_meta("item"):
 			continue
 		var d2: float = Vector2(hit.x - mi.position.x, hit.z - mi.position.z).length()
 		if d2 < best_d:
@@ -595,9 +616,44 @@ func over_tools(c) -> bool:
 	return absf(lp.x) < W / 2.0 and lp.z > -D / 2.0 and lp.z < D / 2.0 + 0.05 and lp.y > _floor_y(i) - 0.05 and lp.y < _floor_y(i) + 0.30
 
 
+## 0.53.1: picking things out of the chest is a full grip (grip + trigger together), like a real hand.
+func full_grip(c) -> bool:
+	return c.btn.get("grip", false) and c.btn.get("trigger", false)
+
+
+## The RESET TOOLS bar at the back of the open Tools drawer, under this hand or pointer.
+func over_reset(c) -> bool:
+	var i := open_index()
+	if i < 0 or LAYOUT[i].get("kind", "") != "tools":
+		return false
+	var rp := Vector3(0, _floor_y(i) + 0.01, RESET_Z + drawers[i].ext)
+	var lo := local(c.o)
+	if absf(lo.x) < 0.3 and absf(lo.z - rp.z) < 0.05 and absf(lo.y - rp.y) < 0.08:
+		return true
+	var ld: Vector3 = root.transform.basis.inverse() * c.d
+	if absf(ld.y) < 0.05:
+		return false
+	var tt := (rp.y - lo.y) / ld.y
+	if tt <= 0.0 or tt > 1.6:
+		return false
+	var hit := lo + ld * tt
+	return absf(hit.x) < 0.28 and absf(hit.z - rp.z) < 0.035
+
+
+## A tool mini taken out with a full grip: it's in your hand while you keep gripping.
+func _take_tool(c, id: String) -> void:
+	m.equip(c, id)
+	c.set_meta("grip_held_tool", true)
+	_after_equip(c)
+
+
 func trigger_down(c) -> bool:
 	if not root.visible:
 		return false
+	if c.tool == "" and over_reset(c):
+		m.reset_tools()
+		m.haptic(c, 0.5, 0.04)
+		return true
 	var sk := find_strip(c, c.tool != "")      # with a tool in hand only a hand-close click counts (the gun fires past)
 	if sk >= 0:
 		click_mode(c, MODES[sk][0])
@@ -607,9 +663,8 @@ func trigger_down(c) -> bool:
 	if c.tool != "":
 		if not hit.is_empty() and hit.hand:
 			var it: Dictionary = drawers[hit.d].items[hit.i]
-			if it.kind == "tool" and not m.tool_in_hand(it.id):
-				m.equip(c, it.id)
-				_after_equip(c)
+			if it.kind == "tool" and full_grip(c) and (it.id == "pen" or not m.tool_out(it.id)):
+				_take_tool(c, it.id)
 				return true
 		if over_tools(c):
 			_put_back(c)
@@ -619,13 +674,18 @@ func trigger_down(c) -> bool:
 		var it2: Dictionary = drawers[hit.d].items[hit.i]
 		match it2.kind:
 			"tool":
-				if m.tool_in_hand(it2.id):
+				if not full_grip(c):
+					m.set_status("Full grip (grip + trigger) to take the %s." % it2.label)
 					return true
-				m.equip(c, it2.id)
-				_after_equip(c)
+				if it2.id != "pen" and m.tool_out(it2.id):
+					return true
+				_take_tool(c, it2.id)
 			"mode":
 				click_mode(c, it2.id)
 			_:
+				if not full_grip(c):
+					m.set_status("Full grip (grip + trigger) on a mini: tap for one beside the chest, or pull it out into your hand.")
+					return true
 				c.set_meta("chest_press", {"d": hit.d, "i": hit.i, "t0": Time.get_ticks_msec() / 1000.0, "p0": c.o})
 				m.haptic(c, 0.25, 0.02)
 		return true
@@ -662,8 +722,8 @@ func frame(c, _dt: float) -> void:
 		return
 	if c.has_meta("chest_press"):
 		var pr: Dictionary = c.get_meta("chest_press")
-		if not c.btn.get("trigger", false):
-			c.remove_meta("chest_press")
+		if not c.btn.get("trigger", false) or not c.btn.get("grip", false):
+			pass                    # let go: trigger_up() decides tap / nothing
 		elif c.o.distance_to(pr.p0) >= PULL_OUT:
 			c.remove_meta("chest_press")
 			take_into_hand(pr.d, pr.i, c)
@@ -727,6 +787,10 @@ func grip_down(c) -> bool:
 	if c.tool != "" and over_tools(c):
 		_put_back(c)
 		return true
+	if c.tool == "" and c.btn.get("trigger", false):
+		var fh := find_item(c)
+		if not fh.is_empty() and fh.hand:
+			return trigger_down(c)      # trigger first, then grip: still a full grip on the mini
 	var h := find_handle(c, true)
 	if h >= 0:
 		c.drag = {"type": "drawer", "release": "grip", "i": h, "ext0": drawers[h].ext, "z0": local(c.o).z}
@@ -761,13 +825,17 @@ func update_drag(c, dr: Dictionary, dt: float) -> void:
 				# 0.53.1: both hands on the frame: it moves AND turns with your hands, like lifting a real bench.
 				var a = c if m.ctrls.find(c) < m.ctrls.find(other) else other
 				var b = other if a == c else c
-				var av := Vector2(b.o.x - a.o.x, b.o.z - a.o.z)
-				var mid := (a.o + b.o) / 2.0
+				var ao: Vector3 = a.o
+				var bo: Vector3 = b.o
+				var av := Vector2(bo.x - ao.x, bo.z - ao.z)
+				var mid: Vector3 = (ao + bo) / 2.0
 				if pair.is_empty() or pair.a != a or pair.b != b:
 					pair = {"a": a, "b": b, "mid0": mid, "ang0": atan2(av.x, av.y), "p0": root.position, "yaw0": root.rotation.y}
 					m.set_status("Both hands on the chest: walk it round, it turns with you.")
 				var dyaw := wrapf(atan2(av.x, av.y) - float(pair.ang0), -PI, PI)
-				var off: Vector3 = Basis(Vector3.UP, dyaw) * (pair.p0 - pair.mid0)
+				var p0v: Vector3 = pair.p0
+				var m0v: Vector3 = pair.mid0
+				var off: Vector3 = Basis(Vector3.UP, dyaw) * (p0v - m0v)
 				var np: Vector3 = mid + off
 				root.transform = Transform3D(Basis(Vector3.UP, float(pair.yaw0) + dyaw), Vector3(np.x, 0.0, np.z))
 				return

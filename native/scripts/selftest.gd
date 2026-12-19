@@ -1719,17 +1719,47 @@ func run(m) -> void:
 	q531_pull.call(0, 0.5)
 	check("...grip the handle and pull: it opens", q53_ch.drawers[0].goal > 0.4)
 	q53_settle_ch.call()
-	check("...it slides out 45 cm and shows its minis", absf(q53_ch.drawers[0].ext - 0.45) < 0.002 and q53_ch.drawers[0].minis.visible and q53_ch.drawers[0].minis.get_child_count() == 9)
+	check("...it slides out 45 cm and shows its minis", absf(q53_ch.drawers[0].ext - 0.45) < 0.002 and q53_ch.drawers[0].minis.visible and q53_ch.drawers[0].minis.get_child_count() == 10 and q53_ch.drawers[0].minis.get_node("ResetTools") != null)
 	var q53_mini_at := func(di: int, idx: int) -> Vector3:
 		var mi = q53_ch.drawers[di].minis.get_node("M%d" % idx)
 		return q53_ch.root.transform * (mi.position + Vector3(0, 0, q53_ch.drawers[di].ext))
 	q53_hk.o = q53_mini_at.call(0, 1) + Vector3(0, 0.02, 0)
-	check("...hand on the gun mini: trigger picks the gun up", q53_ch.trigger_down(q53_hk) and q53_hk.tool == "gun")
+	q53_hk.btn = {"trigger": true}
+	check("0.53.1: trigger alone on the gun mini does NOT pick it up", q53_ch.trigger_down(q53_hk) and q53_hk.tool == "")
+	q53_hk.btn = {"trigger": true, "grip": true}
+	check("...a full grip (grip + trigger) picks the gun up", q53_ch.trigger_down(q53_hk) and q53_hk.tool == "gun")
 	q53_ch.update(0.05)
 	check("...and it's gone from the drawer while in your hand", not q53_ch.drawers[0].minis.get_node("M1").visible and q53_ch.drawers[0].minis.get_node("M0").visible)
 	check("...grip over the open Tools drawer puts it back", q53_ch.grip_down(q53_hk) and q53_hk.tool == "")
 	q53_ch.update(0.05)
 	check("...and it's back in the drawer", q53_ch.drawers[0].minis.get_node("M1").visible)
+	# 0.53.1: let go of a tool in mid-air: it stays there. Pens: as many as you like.
+	q53_hk.btn = {"trigger": true, "grip": true}
+	q53_hk.o = q53_mini_at.call(0, 2) + Vector3(0, 0.02, 0)
+	q53_ch.trigger_down(q53_hk)
+	var q531_pen1: String = q53_hk.tool
+	check("0.53.1: full grip on the pen mini: a pen in your hand", q531_pen1.begins_with("pen:"))
+	q53_hk.o += Vector3(0, 0.5, 0.6)
+	main.release_tool(q53_hk)
+	check("...let go in the air: the pen stays floating there", q53_hk.tool == "" and main.parked.size() == 1 and main.parked[0].node.is_inside_tree())
+	q53_ch.update(0.05)
+	check("...the pen mini is still in the drawer (take another)", q53_ch.drawers[0].minis.get_node("M2").visible)
+	main.pen_color = "red"
+	q53_hk.o = q53_mini_at.call(0, 2) + Vector3(0, 0.02, 0)
+	q53_ch.trigger_down(q53_hk)
+	check("...a second pen, in another colour", q53_hk.tool == "pen:red" and q531_pen1 != "pen:red", q53_hk.tool + " " + q531_pen1)
+	q53_hk.o += Vector3(0.3, 0.5, 0.6)
+	main.release_tool(q53_hk)
+	check("...both pens float side by side", main.parked.size() == 2)
+	q53_hk.o = main.content.to_local(main.parked[0].node.global_position)
+	check("...full grip on a floating pen picks that pen back up, colour and all", main.grab_parked(q53_hk) and q53_hk.tool == q531_pen1 and main.parked.size() == 1)
+	q53_hk.btn = {}
+	check("...pointer on RESET TOOLS at the back of the Tools drawer, click", true)
+	q53_hk.o = q53_ch.root.transform * Vector3(0, q53_ch._floor_y(0) + 0.3, q53_ch.RESET_Z + q53_ch.drawers[0].ext + 0.3)
+	q53_hk.d = (q53_ch.root.transform.basis * Vector3(0, -0.3, -0.3)).normalized()
+	main.unequip(q53_hk, false)
+	check("...RESET TOOLS: every tool back in the chest, nothing floating", q53_ch.over_reset(q53_hk) and q53_ch.trigger_down(q53_hk) and main.parked.is_empty() and q53_hk.tool == "" and not main.tool_out("pen"))
+	q53_hk.d = Vector3.UP
 	# Open the Pallets drawer by its handle: the Tools drawer closes (one at a time).
 	q531_pull.call(1, 0.5)
 	q53_settle_ch.call()
@@ -1737,6 +1767,7 @@ func run(m) -> void:
 	var q53_pal_items: Array = q53_ch.drawers[1].items
 	check("...Pallets · Containers · Vehicles drawer holds those 41 objects", q53_pal_items.size() == 41 and main.PALETTE[q53_pal_items[0].id].cat == "Pallets & boxes", str(q53_pal_items.size()))
 	var q53_ns0: int = main.shapes.size()
+	q53_hk.btn = {"trigger": true, "grip": true}
 	q53_hk.o = q53_mini_at.call(1, 0)
 	q53_ch.trigger_down(q53_hk)
 	q53_ch.trigger_up(q53_hk)
@@ -1749,7 +1780,7 @@ func run(m) -> void:
 	var q53_st2 = main.shapes[-1]
 	check("...tap again: the next one stacks on top", main.shapes.size() == q53_ns0 + 2 and Vector2(q53_st2.node.position.x, q53_st2.node.position.z).distance_to(Vector2(q53_st1.node.position.x, q53_st1.node.position.z)) < 0.01 and q53_st2.node.position.y > q53_st1.node.position.y + 0.05, "%s %s" % [q53_st1.node.position, q53_st2.node.position])
 	check("...the stack rides on the bottom one (grab it, carry them all)", main.riders_of(q53_st1).has(q53_st2))
-	q53_hk.btn = {"trigger": true}
+	q53_hk.btn = {"trigger": true, "grip": true}
 	q53_hk.d = Vector3(0, 0, 1)
 	q53_ch.trigger_down(q53_hk)
 	q53_hk.o += Vector3(0, 0.05, 0.12)
