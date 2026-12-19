@@ -725,13 +725,13 @@ func run(m) -> void:
 	main.face_button(cu, "low", true, false, 11.0)
 	main.face_button(cu, "low", false, true, 11.8)
 	check("0.54.1: holding X is still Undo, not Redo", main.shapes.size() == nu0 and cu.hand == "left")
-	var cr = main.ctrls[1]
-	cr.drag = null
-	cr.shape_hit = null
-	cr.ui = null
-	main.face_button(cr, "low", true, false, 11.9)
-	main.face_button(cr, "low", false, true, 11.95)
-	check("0.54.1: A (right hand) = Redo", main.shapes.size() == nu0 + 1 and cr.hand == "right" and not main.ctx.is_open)
+	var cr54 = main.ctrls[1]
+	cr54.drag = null
+	cr54.shape_hit = null
+	cr54.ui = null
+	main.face_button(cr54, "low", true, false, 11.9)
+	main.face_button(cr54, "low", false, true, 11.95)
+	check("0.54.1: A (right hand) = Redo", main.shapes.size() == nu0 + 1 and cr54.hand == "right" and not main.ctx.is_open)
 	main.undo()
 	main.chest.root.position = Vector3(50, 0, 50)
 	main.face_button(cu, "high", true, false, 12.0)
