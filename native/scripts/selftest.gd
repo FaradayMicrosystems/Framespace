@@ -53,7 +53,7 @@ func run(m) -> void:
 	check("Yamaha XSR900 GP replaces the old motorcycle", labels.has("Yamaha XSR900 GP") and not labels.has("Motorcycle"))
 	var c20 = main.PALETTE[labels.find("20ft container")]
 	check("20ft container is 6058 x 2438 x 2591 mm outside", is_equal_approx(c20.dims.x, 6.058) and is_equal_approx(c20.dims.y, 2.591), str(c20.dims))
-	check("Palette loaded from objects.csv (156 objects, in 11 categories; v0.49: Polaris Sportsman removed)", main.PALETTE.size() == 156 and main.categories().size() == 11 and main.PALETTE[0].cat == "Pallets & boxes", str(main.PALETTE.size()))
+	check("Palette loaded from objects.csv (157 objects, in 11 categories; v0.50.1: A1 hand-held whiteboard)", main.PALETTE.size() == 157 and main.categories().size() == 11 and main.PALETTE[0].cat == "Pallets & boxes", str(main.PALETTE.size()))
 	check("AU pallet loaded, old Person cylinder, Wheelchair turn, Office desk, Car (sedan), 42/48 RU racks and the 50 cm spacer are gone", not (labels.has("Rack 42RU 1200D") or labels.has("Rack 48RU 1200D") or labels.has("Shelf spacer 50 cm") or labels.has("AU pallet loaded") or labels.has("Person 1.75 m") or labels.has("Wheelchair turn") or labels.has("Office desk") or labels.has("Car (sedan)")))
 	var ibc = main.PALETTE[labels.find("IBC 1000 L")] if labels.has("IBC 1000 L") else null
 	check("IBC 1000 L is a real wireframe (cage, tank, base), not a plain box", ibc != null and ibc.outline.parts.size() > 60)
@@ -1490,7 +1490,7 @@ func run(m) -> void:
 		tt_ids.append(it.id)
 	var wbi := -1
 	for i in main.PALETTE.size():
-		if main.PALETTE[i].label.begins_with("Whiteboard"):
+		if main.PALETTE[i].label.begins_with("Whiteboard 1800"):
 			wbi = i
 	check("v0.50 Tools tab: tape, cut gun, copy gun, 6 pens (green, red, dark blue, black, dark grey, yellow), eraser, whiteboard, pointer modes, draw tools, grid", tt_ids.slice(0, 10) == ["tool:tape", "tool:cutgun", "tool:copygun", "tool:pen:green", "tool:pen:red", "tool:pen:darkblue", "tool:pen:black", "tool:pen:grey", "tool:pen:yellow", "tool:eraser"] and not tt_ids.has("tool:pen:white") and not tt_ids.has("tool:pen:lightblue") and main.PEN_COLORS.grey.v < 0.45 and tt_ids.has("obj:%d" % wbi) and tt_ids.has("mode:select") and not tt_ids.has("mode:tape") and not tt_ids.has("mode:area") and not tt_ids.has("mode:volume") and tt_ids.has("side:box") and tt_ids.has("side:trace") and tt_ids.has("mode:grid"), str(tt_ids))
 	main.scroll_tray(2)
@@ -1512,13 +1512,13 @@ func run(m) -> void:
 		main.pen_hold(hc)
 	main.held_trigger_up(hc)
 	check("Pen: holding trigger leaves a stroke in the air", main.strokes.size() == ns0 + 1 and main.strokes[-1].pts.size() >= 40 and main.strokes[-1].board == null and main.strokes[-1].node.get_parent() == main.content, str(main.strokes.size()))
-	check("...as a thick tube (8 mm), green", main.strokes[-1].node.mesh.get_surface_count() == 1 and is_equal_approx(main.strokes[-1].w, 0.008) and main.strokes[-1].color == "green")
+	check("...as a thin tube (2 mm, v0.50.1), green", main.strokes[-1].node.mesh.get_surface_count() == 1 and is_equal_approx(main.strokes[-1].w, 0.002) and main.strokes[-1].color == "green")
 	main.undo()
 	check("...Undo takes the stroke away", main.strokes.size() == ns0)
 	hc.btn = {"sy": 1.0}
 	hc.latch_y = false
 	main.held_frame(hc)
-	check("Pen: stick up = thicker (12 mm)", is_equal_approx(main.pen_w, 0.012), str(main.pen_w))
+	check("Pen: stick up = thicker (3 mm)", is_equal_approx(main.pen_w, 0.003), str(main.pen_w))
 	hc.btn = {"sy": -1.0}
 	hc.latch_y = false
 	main.held_frame(hc)
@@ -1548,6 +1548,8 @@ func run(m) -> void:
 	main.pen_hold(hc)
 	main.pen_up(hc)
 	check("Pen 75 cm from the board: stays in the air", main.strokes[-1].board == null)
+	main.update_pen_dot(hc)
+	check("v0.50.1: no tip dot when the pen is 75 cm from the board", hc.pen_dot == null or not hc.pen_dot.visible)
 	main.undo()
 	hc.o = bx0 * Vector3(0.5, 0.3, 0.0) - hc.d * 0.1
 	main.pen_down(hc)
@@ -1555,6 +1557,32 @@ func run(m) -> void:
 	main.pen_hold(hc)
 	main.pen_up(hc)
 	check("v0.47: pen 50 cm from the board still snaps onto it", main.strokes[-1].board == wb)
+	hc.o = bx0 * Vector3(0.3, 0.2, -0.1) - hc.d * 0.1
+	main.update_pen_dot(hc)
+	var want: Vector3 = bx0 * Vector3(main.BOARD_T * 0.6 + 0.0015, 0.2, -0.1)
+	check("v0.50.1: pen near the board shows a tip dot on the board face where it would draw", hc.pen_dot != null and hc.pen_dot.visible and hc.pen_dot.position.distance_to(want) < 0.002, str(hc.pen_dot.position if hc.pen_dot else null))
+	check("...in the pen's ink colour", hc.pen_dot.material_override.albedo_color == main.PEN_COLORS["green"])
+	var a1i: int = -1
+	for k in main.PALETTE.size():
+		if main.PALETTE[k].label == "Whiteboard A1 (hand-held)":
+			a1i = k
+	check("v0.50.1: A1 hand-held whiteboard in the palette (594 x 841 mm, 20 mm thick), flagged as a board", a1i >= 0 and is_equal_approx(main.PALETTE[a1i].dims.z, 0.594) and is_equal_approx(main.PALETTE[a1i].dims.y, 0.841) and main.PALETTE[a1i].outline.get("board", false))
+	var a1 = main.make_shape("box", main.PALETTE[a1i].dims, Vector3(55, 1.2, 55), Quaternion.IDENTITY, "Whiteboard A1 01", main.PALETTE[a1i].outline)
+	var ax: Transform3D = a1.node.transform
+	hc.o = ax * Vector3(0.05, 0.0, -0.1) - hc.d * 0.1
+	main.pen_down(hc)
+	for k in 20:
+		hc.o = ax * Vector3(0.05, k * 0.01, -0.1 + k * 0.008) - hc.d * 0.1
+		main.pen_hold(hc)
+	main.pen_up(hc)
+	var ast: Dictionary = main.strokes[-1]
+	check("...pen strokes snap flat onto the A1 board face", ast.board == a1 and absf(ast.pts[0].x - 0.0065) < 1e-4 and ast.pts.size() >= 15, str(ast.pts[0]))
+	hc.o = ax * Vector3(0.05, 0.415, 0.0) - hc.d * 0.1
+	var bh = main.board_at(hc.o + hc.d * 0.1)
+	check("...the writing area stops at the A1 frame (top edge 826 mm)", bh != null and absf(bh.local.y - (0.826 - 0.4205)) < 1e-3, str(bh.local if bh else null))
+	a1.node.position += Vector3(0.5, 0.3, 0)
+	check("...and the notes move with the board when you carry it", ast.node.global_position.distance_to(a1.node.global_position) < 1e-4)
+	main.undo()
 	main.undo()
 	# Air stroke for the eraser.
 	hc.o = Vector3(60, 1.2, 60)
