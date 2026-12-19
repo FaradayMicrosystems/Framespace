@@ -721,6 +721,11 @@ func run(m) -> void:
 	var hd0: Vector3 = main.content.to_local(main.camera.global_position)
 	var cd0: float = Vector2(main.chest.root.position.x - hd0.x, main.chest.root.position.z - hd0.z).length()
 	check("v0.53a: Y calls the tool chest over (in front of you, on the floor); no objects menu", not main.tray.is_open and main.chest.root.visible and cd0 < 1.2 and is_zero_approx(main.chest.root.position.y), str(main.chest.root.position))
+	var to_me: Vector3 = hd0 - main.chest.root.position
+	to_me.y = 0.0
+	var cfront: Vector3 = main.chest.root.transform.basis.z
+	cfront.y = 0.0
+	check("0.53.1: the chest's drawers (its +Z front) face you when it's called over, not away", to_me.length() > 0.01 and cfront.normalized().dot(to_me.normalized()) > 0.95, str(cfront.normalized().dot(to_me.normalized())))
 	var nb := {"high": false, "low": false, "trigger": false, "grip": false, "stick": false, "menu": false, "sx": 0.0, "sy": 0.0}
 	var press := func(k: String) -> void:
 		var b2: Dictionary = nb.duplicate()

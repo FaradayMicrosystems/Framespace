@@ -201,7 +201,7 @@ func place_in_front(dist := 1.2) -> void:
 	fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
 	var p: Vector3 = b.origin + fwd * (dist + D / 2.0)
 	p.y = 0.0
-	root.transform = Transform3D(Basis(Vector3.UP, atan2(fwd.x, fwd.z)), p)
+	root.transform = Transform3D(Basis(Vector3.UP, atan2(-fwd.x, -fwd.z)), p)   # 0.53.1: +Z (drawers) faces back at you
 	root.visible = true
 	placed = true
 
