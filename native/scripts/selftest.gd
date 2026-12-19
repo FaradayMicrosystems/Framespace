@@ -1484,7 +1484,8 @@ func run(m) -> void:
 		if main.PALETTE[i].label.begins_with("Whiteboard"):
 			wbi = i
 	check("v0.44 Tools tab: tape, cut gun, copy gun, 5 pens, eraser, whiteboard, pointer modes, draw tools, grid", tt_ids.slice(0, 9) == ["tool:tape", "tool:cutgun", "tool:copygun", "tool:pen:green", "tool:pen:red", "tool:pen:lightblue", "tool:pen:white", "tool:pen:grey", "tool:eraser"] and tt_ids.has("obj:%d" % wbi) and tt_ids.has("mode:select") and tt_ids.has("mode:tape") and tt_ids.has("side:box") and tt_ids.has("side:trace") and tt_ids.has("mode:grid"), str(tt_ids))
-	check("...4 x 4 window, the rest scrolls", main.tray_items().size() == 16 and main.tray_count() == tt_ids.size(), str(main.tray_count()))
+	main.scroll_tray(2)
+	check("v0.48: Tools tab shows everything, 4 wide, no scrolling", main.tray_items().size() == tt_ids.size() and main.tray_count() == tt_ids.size() and main.tray_scroll == 0 and main.TRAY_COLS == 4, str(main.tray_items().size()))
 	main.tray_page = "custom"
 	check("v0.44 Custom tab: Save selected, Delete, Rename, then saved objects", main.custom_items()[0].id == "side:save" and main.custom_items()[1].id == "cus:delete" and main.custom_items()[2].id == "cus:rename")
 	main.tray_page = "all"

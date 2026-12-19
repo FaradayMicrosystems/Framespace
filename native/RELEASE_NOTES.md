@@ -1,13 +1,13 @@
-# Framespace 0.47 (Quest 3)
+# Framespace 0.48 (Quest 3)
 
 **Install:** sideload `framespace.apk` over the version you have. Your rooms are kept.
 
-- **Whiteboard pens lock on from 60 cm** (was 10 cm). Draw anywhere within 60 cm of a whiteboard's face and the stroke goes flat onto the board.
+- **Tools tab (Y / B objects menu) shows everything at once.** It's 4 wide with all 26 tools showing. You don't scroll; the panel is just taller. The object categories still show 4 x 4 and scroll.
 
-Everything from v0.46 is still in (structure floors, floor follows Player move, Pin / Unpin targets what you point at, Player move stick swap, Box draw and hold-and-release in the Tools menu).
+Everything from v0.47 is still in (whiteboard pens lock on from 60 cm, structure floors, Player move stick swap, Box draw in the Tools menu, and the rest).
 
 ## Test on the headset
-1. Hold a pen about half a metre from a whiteboard and draw. Does the stroke land flat on the board?
-2. Step back to about 1 m and draw. Does it stay in the air?
+1. Press Y / B, then tap Tools in the sidebar. Can you see every tool without scrolling?
+2. Is the panel too tall to reach comfortably?
 
-**Feedback I need:** pass or fail for each, and if 60 cm feels too grabby or not grabby enough, say what distance feels right.
+**Feedback I need:** pass or fail for step 1, and for step 2, whether the height is OK or which tools you'd drop or move.

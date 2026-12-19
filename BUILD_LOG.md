@@ -248,3 +248,6 @@ A rough, conventional estimate for the same scope by one experienced WebXR devel
 
 ## v0.47 (2026-12-19)
 - 20:25 (Brisbane): whiteboard pens snap from 60 cm (was 10 cm). AI: changed the setting and updated the self-test (443/443), then released.
+
+## v0.48 (2026-12-19)
+- 20:28 (Brisbane), by voice: the Tools tab in the objects menu shows all 26 tools 4 wide, with no scrolling. AI: code, self-test (443/443), release.
