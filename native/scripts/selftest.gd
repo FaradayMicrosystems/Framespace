@@ -1736,6 +1736,7 @@ func run(m) -> void:
 	# 0.53.1: let go of a tool in mid-air: it stays there. Pens: as many as you like.
 	q53_hk.btn = {"trigger": true, "grip": true}
 	q53_hk.o = q53_mini_at.call(0, 2) + Vector3(0, 0.02, 0)
+	main.pen_color = "green"
 	q53_ch.trigger_down(q53_hk)
 	var q531_pen1: String = q53_hk.tool
 	check("0.53.1: full grip on the pen mini: a pen in your hand", q531_pen1.begins_with("pen:"))
@@ -1844,7 +1845,7 @@ func run(m) -> void:
 	check("...or point at Drop from in front and click", q53_ch.find_strip(q53_hk) == 15 and q53_ch.trigger_down(q53_hk) and main.mode == "drop", main.mode)
 	main.set_tool("select", false)
 	q53_hk.d = Vector3.UP
-	check("...where it stands is saved with the room", main.room_data().has("chest") and absf(main.room_data().chest.pos[0] - 81.0) < 0.001)
+	check("...where it stands is saved with the room", main.room_data().has("chest") and absf(main.room_data().chest.pos[0] - main.chest.root.position.x) < 0.001)
 	for dd in q53_ch.drawers:
 		dd.goal = 0.0
 	q53_settle_ch.call()
@@ -1919,7 +1920,8 @@ func run(m) -> void:
 	sp4.stick = true
 	main.process_input(hc, sp4)
 	main.process_input(hc, nb4.duplicate())
-	check("Stick click puts the held tool away (no menu)", hc.tool == "" and hc.tool_mesh == null and not main.menu.is_open)
+	check("0.54.0: stick click with a tool is its extra action, not 'put away' (you let go of the grip for that); no menu", hc.tool == "gun" and not main.menu.is_open)
+	main.unequip(hc, false)
 	hc.btn = {}
 	hc.target = null
 	# Clear all takes the air drawings too; Undo brings them back.
