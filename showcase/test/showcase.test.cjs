@@ -125,7 +125,8 @@ const run = (cmd, args, ready, opt) => new Promise((ok, no) => { const p = spawn
   await page.locator('#file').setInputFiles({ name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"a":1}') });
   check('A file that isn\'t a room is refused', await toast("isn't a Framespace room"));
   const wires = await S(async () => { const { C } = window.__showcase; const l = C.parseObjects(await (await fetch('objects.csv')).text()); return { n: l.length, ok: l.every(o => { const p = C.wirePoints(o.type, o.outline); C.solidGeometry(o.type, o.dims, o.outline); return p.length >= 6 && p.length % 6 === 0 && p.every(Number.isFinite); }) }; });
-  check('All 157 objects draw as wireframes', wires.n === 157 && wires.ok, wires.n);
+  const nObj = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'objects.csv'), 'utf8').split('\n').filter(l => l.trim() && !l.startsWith('#')).length;
+  check(`All ${nObj} objects (counted from objects.csv) draw as wireframes`, wires.n === nObj && wires.ok, wires.n);
   check('No script errors', !errors.length, errors.slice(0, 3).join(' | '));
   await browser.close();
 })().catch(async e => { bad++; console.log('FAIL  stopped early --', e.stack, await last?.()); }).finally(() => { procs.forEach(p => p.kill()); console.log(`\n${n - bad}/${n} checks passed`); process.exit(bad ? 1 : 0); });
