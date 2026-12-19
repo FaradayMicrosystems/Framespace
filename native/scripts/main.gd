@@ -9,7 +9,7 @@ extends Node3D
 const UIPanel := preload("res://scripts/ui_panel.gd")
 const SceneAnchorScene := preload("res://scene_anchor.tscn")
 
-const BUILD := "0.45"
+const BUILD := "0.46"
 const MIN_SIZE := 0.01        # 1 cm smallest dimension
 const SNAP_POINT := 0.025     # tape points snap to corners/points within 2.5 cm
 const CLIP_MAX := 5
@@ -274,7 +274,7 @@ func load_palette() -> void:
 # Stick click: the Tools menu (what your hands do + measuring). Left ≡ button: the settings menu.
 # Objects live in the Y / B objects menu; cut, copy, paste, duplicate, delete, pin, size and undo in the X / A clipboard menu.
 const MENU_TOOLS := [
-	"select", "scale", "edit", "playermove",
+	"select", "scale", "edit", "playermove", "boxdraw",
 	"tape", "area", "volume", "cable", "grid", "snapangle",
 	"resetpos", "showhidden",
 ]
@@ -322,8 +322,8 @@ const PUSH_SPEED := 1.5         # m/s at full stick forward/back while holding
 const SNAP_TOUCH := 0.03        # carried shape snaps onto a surface when its bottom is within 3 cm
 const TAP_SEC := 0.25           # a trigger tap shorter than this (and not moved) only selects
 const HOLD_SEC := 0.3           # face button held this long = quick-pick (release picks + closes); shorter = palette
-const PLAYER_TURN_SPEED := 60.0  # Player move: degrees/s at full right stick left/right
-const PLAYER_LIFT_SPEED := 0.75  # Player move: m/s up/down at full right stick
+const PLAYER_TURN_SPEED := 60.0  # Player move: degrees/s at full left stick left/right
+const PLAYER_LIFT_SPEED := 0.75  # Player move: m/s up/down at full right stick up/down
 const TOOLS_AHEAD := 0.7        # Tools menu (stick click) pops up 70 cm in front of the controller
 const TRAY_HOLD_AHEAD := 0.45   # held Y / B: the menu stays put 45 cm out; point at it with the same hand
 const TRAY_AHEAD := 0.25         # objects menu (Y / B) pops up 70 cm in front of the controller
@@ -451,6 +451,7 @@ var tray_attach: Ctrl = null   # hand whose Y / B button opened the objects menu
 var ctx_hold: Ctrl = null      # hand still holding X / A: releasing picks what it points at and closes
 var tray_follow := false       # tapped open: rides 25 cm in front of that controller; only the other hand can use it
 var tray_hold: Ctrl = null     # hand still holding Y / B: same, for the objects menu
+var menu_hold: Ctrl = null     # v0.46: hand still holding the stick click that opened the Tools menu (let go = pick)
 var menu_dirty := true
 var selftest := false
 var share                      # scripts/share.gd: Share to phone
@@ -1514,10 +1515,23 @@ func cursor_point(c: Ctrl, free_angle := false) -> Vector3:
 	return p
 
 
-## The room floor (content space) under x, z.
+## The room floor (content space) under x, z. v0.46: it's the floor where the room really is, so when
+## Player move shifts the room (or lifts it), the floor travels with the room instead of staying on the real floor.
 func floor_y_at(x: float, z: float) -> float:
-	var w := content.to_global(Vector3(x, 0.0, z))
-	return content.to_local(Vector3(w.x, 0.0, w.z)).y
+	var t: Transform3D = content.transform if content_home == null else content_home
+	var g: Transform3D = (origin.global_transform if origin != null and origin.is_inside_tree() else Transform3D.IDENTITY) * t
+	var w := g * Vector3(x, 0.0, z)
+	return (g.affine_inverse() * Vector3(w.x, 0.0, w.z)).y
+
+
+## v0.46: the room has been moved away from the real room (Player move). Real surfaces from Space Setup
+## then sit in the wrong place, so things don't land on them and the pointer ignores them.
+func room_moved() -> bool:
+	return content_home != null
+
+
+func room_mask() -> int:
+	return 0 if room_moved() else LAYER_ROOM
 
 
 const WALL_END_SNAP := 0.15   # Wall / Ceiling draw / Trace points snap onto wall ends within 15 cm
@@ -1797,8 +1811,7 @@ func snap_yaw(yaw: float) -> float:
 ## the top of another shape, or the floor.
 func support_below(x: float, z: float, max_y: float, exclude: Shape) -> float:
 	var from_w := content.to_global(Vector3(x, max_y + 0.01, z))
-	var floor_y := content.to_local(Vector3(from_w.x, 0.0, from_w.z)).y
-	var best := floor_y
+	var best := floor_y_at(x, z)
 	if not is_inside_tree():
 		return best
 	var space := get_world_3d().direct_space_state
@@ -1810,7 +1823,7 @@ func support_below(x: float, z: float, max_y: float, exclude: Shape) -> float:
 	for it in riding_now:
 		ex.append(it[0].body.get_rid())
 	for i in 6:
-		var q := PhysicsRayQueryParameters3D.create(from_w, from_w + Vector3.DOWN * 30.0, LAYER_ROOM | LAYER_SHAPE, ex)
+		var q := PhysicsRayQueryParameters3D.create(from_w, from_w + Vector3.DOWN * 30.0, room_mask() | LAYER_SHAPE, ex)
 		var hit := space.intersect_ray(q)
 		if hit.is_empty():
 			break
@@ -2393,6 +2406,7 @@ func close_tray() -> void:
 
 
 func close_menu() -> void:
+	menu_hold = null
 	menu.close()
 	menu_attach = null
 
@@ -2659,7 +2673,7 @@ func set_tool(t: String, announce := true) -> void:
 		"boxdraw": "Box draw: the dot 1 m out snaps to the floor. Trigger at one corner, move to the opposite corner, squeeze grip and raise your hand for the height, let go to lock it, trigger to drop the box.",
 		"boxmake": "Box: tip on one corner, hold trigger, pull to the opposite corner, let go. (Or click, move, click.) Grip cancels. Y / B > Free draw > Box again turns it off.",
 		"edit": "Edit: point at a face, hold trigger and pull. The face moves along its axis; the opposite face stays put.",
-		"playermove": "Player move: left stick slides you through the room. Right stick: left/right turns you, up/down raises or lowers you (smooth). Tools > Reset position puts it back.",
+		"playermove": "Player move: left stick forward/back walks you, left/right turns you. Right stick up/down raises or lowers you, left/right slides you sideways. Tools > Reset position puts it back.",
 		"cut": "Cut: trigger on an object.",
 		"copy": "Copy: trigger on an object.",
 		"paste": ("Paste: trigger where you want %s." % clip.name) if clip else "Paste: clipboard is empty. Cut or Copy something first.",
@@ -2692,10 +2706,12 @@ func clip_menu_items(s) -> Array:
 ## object you pointed at when you pressed the button (or the one you select while it's open); on empty
 ## space it pastes where you pointed.
 ## The smallest object the controller itself is inside (or null).
-func shape_at_hand(c: Ctrl, pad := 0.0):
+func shape_at_hand(c: Ctrl, pad := 0.0, solid_only := false):
 	var best = null
 	var best_v := INF
 	for sh: Shape in shapes:
+		if solid_only and is_hollow(sh):
+			continue
 		var h := scale_of(sh.type, sh.dims) / 2.0 + Vector3.ONE * pad
 		var lp: Vector3 = sh.node.transform.affine_inverse() * c.o
 		if absf(lp.x) <= h.x and absf(lp.y) <= h.y and absf(lp.z) <= h.z:
@@ -2706,10 +2722,24 @@ func shape_at_hand(c: Ctrl, pad := 0.0):
 	return best
 
 
-func open_tools(c: Ctrl) -> void:
-	var s = shape_at_hand(c)
+## Walk-in things (containers, structures, vans): only their s: / c: parts are solid.
+func is_hollow(sh: Shape) -> bool:
+	return sh.type == "box" and not sh.outline.get("solids", []).is_empty()
+
+
+## v0.46: what X / A acts on. Your hand inside a solid object wins; then what the pointer actually touches
+## first; a walk-in structure you're standing in counts only if you point at its walls or floor (or nothing else).
+func ctx_target_for(c: Ctrl):
+	var s = shape_at_hand(c, 0.0, true)
+	if s == null and c.shape_hit != null:
+		s = c.shape_hit.shape
 	if s == null:
-		s = c.shape_hit.shape if c.shape_hit != null else null
+		s = shape_at_hand(c)
+	return s
+
+
+func open_tools(c: Ctrl) -> void:
+	var s = ctx_target_for(c)
 	ctx.target = s
 	ctx.point = c.target.point if c.target != null else c.o + c.d * 0.8
 	if s:
@@ -2949,11 +2979,14 @@ func update_pointer(c: Ctrl, space: PhysicsDirectSpaceState3D) -> void:
 
 	# Real surfaces (Space Setup) or the floor.
 	var real = null
-	var hr := _ray(space, ow, far, LAYER_ROOM)
+	var hr := _ray(space, ow, far, LAYER_ROOM) if not room_moved() else {}
 	if not hr.is_empty():
 		real = {"point": content.to_local(hr.position), "normal": (inv * hr.normal).normalized(), "dist": ow.distance_to(hr.position), "kind": "surface"}
 	elif dw.y < -0.05:
-		var t := -ow.y / dw.y
+		# The floor: where the room really is (it travels with the room in Player move).
+		var lo: Vector3 = c.o
+		var fy_w: float = content.to_global(Vector3(lo.x, floor_y_at(lo.x, lo.z), lo.z)).y
+		var t := (fy_w - ow.y) / dw.y
 		if t > 0.05 and t < 10.0:
 			real = {"point": content.to_local(ow + dw * t), "normal": inv * Vector3.UP, "dist": t, "kind": "surface"}
 
@@ -3065,7 +3098,20 @@ func process_input(c: Ctrl, b: Dictionary) -> void:
 			close_menu()
 		else:
 			open_menu(c)
+			menu_hold = c
 		c.stick_down_at = now
+	# v0.46: Tools menu only. Hold the stick click, point at a tool, let go: that tool is picked.
+	# A quick click leaves the menu open as before. Let go over nothing: it just closes.
+	if up.call("stick") and menu_hold == c:
+		menu_hold = null
+		if now - c.stick_down_at >= HOLD_SEC and menu.is_open and menu_kind == "tools" and menu_attach == null:
+			if c.ui != null and c.ui.panel == menu:
+				var it = menu.item(c.ui.id)
+				if it != null and it.get("enabled", true):
+					haptic(c, 0.4, 0.03)
+					on_button(c.ui.id, c)
+			if menu.is_open:
+				close_menu()
 	# Left ≡ (menu) button: settings menu on the left hand.
 	if down.call("menu"):
 		if menu.is_open and menu_kind == "settings":
@@ -3149,8 +3195,8 @@ func face_button(c: Ctrl, k: String, is_down: bool, is_up: bool, now: float) -> 
 	if is_up and float(c.face_press.get(k, -1.0)) >= 0.0:
 		var held: float = now - float(c.face_press[k])
 		c.face_press[k] = -1.0
-		if held < HOLD_SEC or not pnl.is_open:
-			# Tap: it stays open as a palette.
+		if held < HOLD_SEC or not pnl.is_open or k == "low":
+			# Tap (and, v0.46, holding X / A too): it stays open as a palette. Only the Tools menu picks on release.
 			if k == "low":
 				ctx_hold = null
 			else:
@@ -3605,7 +3651,7 @@ func _mount_ray(from: Vector3, to: Vector3, s: Shape) -> Dictionary:
 	var fw := content.to_global(from)
 	var tw := content.to_global(to)
 	for i in 6:
-		var q := PhysicsRayQueryParameters3D.create(fw, tw, LAYER_ROOM | LAYER_SHAPE, ex)
+		var q := PhysicsRayQueryParameters3D.create(fw, tw, room_mask() | LAYER_SHAPE, ex)
 		var hit := space.intersect_ray(q)
 		if hit.is_empty():
 			return {}
@@ -4641,30 +4687,28 @@ func save_custom(s: Shape) -> void:
 
 
 # ================================================================ player move
-## Left stick slides you (really: slides the room the other way), right stick turns you 15° per flick.
+## v0.46 (Aurora's swap): left stick = forward / back and turn (like walking); right stick = up / down and
+## slide sideways. Really the room moves the other way. All smooth, no snapping.
 func player_move(c: Ctrl, b: Dictionary, dt: float) -> void:
-	var sx: float = b.get("sx", 0.0)
-	var sy: float = b.get("sy", 0.0)
+	var sx := _stick_curve(b.get("sx", 0.0))
+	var sy := _stick_curve(b.get("sy", 0.0))
+	if sx == 0.0 and sy == 0.0:
+		return
+	_remember_home()
+	var fwd := -camera.global_basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
+	var right := fwd.cross(Vector3.UP)
 	if c.hand == "left":
-		var v := Vector2(_stick_curve(sx), _stick_curve(sy))
-		if v.length() > 0.0:
-			_remember_home()
-			var fwd := -camera.global_basis.z
-			fwd.y = 0.0
-			fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
-			var right := fwd.cross(Vector3.UP)
-			var move := (fwd * v.y + right * v.x) * PUSH_SPEED * dt
-			content.global_position -= move
+		if sy != 0.0:
+			content.global_position -= fwd * sy * PUSH_SPEED * dt
+		if sx != 0.0:
+			turn_player(sx * PLAYER_TURN_SPEED * dt)
 	else:
-		# Right stick: left/right turns you smoothly, up/down raises / lowers you smoothly. No snapping.
-		var tx := _stick_curve(sx)
-		var ty := _stick_curve(sy)
-		if tx != 0.0 or ty != 0.0:
-			_remember_home()
-		if tx != 0.0:
-			turn_player(tx * PLAYER_TURN_SPEED * dt)
-		if ty != 0.0:
-			content.global_position.y -= ty * PLAYER_LIFT_SPEED * dt   # stick up = you go up (the room goes down)
+		if sx != 0.0:
+			content.global_position -= right * sx * PUSH_SPEED * dt
+		if sy != 0.0:
+			content.global_position.y -= sy * PLAYER_LIFT_SPEED * dt   # stick up = you go up (the room goes down)
 
 
 func _remember_home() -> void:
@@ -5028,7 +5072,7 @@ func fit_hits_for(s: Shape, space: PhysicsDirectSpaceState3D) -> Array:
 	var q := PhysicsShapeQueryParameters3D.new()
 	q.shape = fit_query_shape(s)
 	q.transform = s.col.global_transform
-	q.collision_mask = LAYER_ROOM | LAYER_SHAPE
+	q.collision_mask = room_mask() | LAYER_SHAPE
 	var ex: Array[RID] = fit_ignore.duplicate()
 	ex.append(s.body.get_rid())
 	q.exclude = ex

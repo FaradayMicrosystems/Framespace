@@ -119,6 +119,32 @@ func run(m) -> void:
 			nps += 1
 	check("v0.43: 11 structures (3 pop-up gazebos, carport, donga, storage shed, portable toilet, 2 shelters, tiny home x2)", nps == 11, str(nps))
 	check("v0.43: Storage shed 3 x 4.5 m (roller door) is in Structures", labels.has("Storage shed 3 x 4.5 m (roller door)") and main.PALETTE[labels.find("Storage shed 3 x 4.5 m (roller door)")].cat == "Structures")
+	# v0.46: structures have a floor. A shed standing 1 m up (on a deck): a box dropped inside lands on its floor.
+	var shp = main.PALETTE[labels.find("Storage shed 3 x 4.5 m (roller door)")]
+	var shed = main.make_shape(shp.type, shp.dims, Vector3(60, 1.0 + shp.dims.y / 2.0, 60), Quaternion.IDENTITY, "Shed T", shp.get("outline"))
+	var inb = main.make_shape("box", {"x": 0.3, "y": 0.3, "z": 0.3}, Vector3(60.5, 2.0, 60.2))
+	main.settle(inb)
+	check("v0.46: a box dropped inside the storage shed lands on the shed's floor, not the real floor", absf(inb.node.position.y - (1.0 + 0.01 + 0.15)) < 0.01, str(inb.node.position.y))
+	for gz in ["Pop-up gazebo 3 x 3 m", "Carport 2-car solar", "Inflatable work shelter 6 x 4 m", "Site shelter tent 6 x 3 m"]:
+		var sl: Array = main.PALETTE[labels.find(gz)].outline.get("solids", [])
+		var has_floor := false
+		for fsd in sl:
+			if fsd[1] - fsd[4] < -0.49 and fsd[3] > 0.45 and fsd[5] > 0.45:
+				has_floor = true
+		check("v0.46: %s has a floor" % gz, has_floor)
+	# v0.46: X / A inside a structure acts on what you point at, not the structure.
+	var pc46 = main.ctrls[1]
+	pc46.o = Vector3(60, 2.0, 60)
+	pc46.shape_hit = {"shape": inb, "point": inb.node.position, "normal": Vector3.UP, "dist": 0.6}
+	check("v0.46: standing in the shed, X / A acts on the box you point at (not the shed)", main.ctx_target_for(pc46) == inb)
+	main.set_pinned(shed, true)
+	check("...even with the shed pinned", main.ctx_target_for(pc46) == inb)
+	pc46.shape_hit = null
+	check("...pointing at nothing: the shed you're in", main.ctx_target_for(pc46) == shed)
+	main.set_pinned(shed, false)
+	main.remove_shape(inb)
+	main.remove_shape(shed)
+	pc46.o = Vector3.ZERO
 	# v0.33: wall / ceiling things ignore gravity; tripod lights + flags.
 	for nm in ["Alaska state flag (3 x 5 ft)", "Australian flag (900 x 1800)"]:
 		check("v0.33 wall-mount flag: " + nm, labels.has(nm) and main.PALETTE[labels.find(nm)].cat == "Wall mount" and main.PALETTE[labels.find(nm)].outline.get("mount", "") == "wall")
@@ -756,13 +782,10 @@ func run(m) -> void:
 	cu.ui = {"panel": main.ctx, "id": "duplicate", "dist": 0.2, "point": main.ctx.global_position}
 	var n3: int = main.shapes.size()
 	main.face_button(cu, "low", false, true, 15.5)
-	check("Hold X on a shape, point at Duplicate, let go: duplicated and closed", main.shapes.size() == n3 + 1 and not main.ctx.is_open)
-	main.undo()
+	check("v0.46: hold X, point at Duplicate, let go: nothing happens, the menu stays open (click to pick)", main.shapes.size() == n3 and main.ctx.is_open and main.ctx_hold == null)
+	main.close_tools()
 	cu.ui = null
 	cu.shape_hit = null
-	main.face_button(cu, "low", true, false, 16.0)
-	main.face_button(cu, "low", false, true, 16.5)
-	check("Hold X and let go pointing at nothing: it just closes", not main.ctx.is_open and main.shapes.size() == n3)
 	var nb := {"high": false, "low": false, "trigger": false, "grip": false, "stick": false, "menu": false, "sx": 0.0, "sy": 0.0}
 	var press := func(k: String) -> void:
 		var b2: Dictionary = nb.duplicate()
@@ -771,7 +794,7 @@ func run(m) -> void:
 		main.process_input(cu, nb.duplicate())
 	cu.btn = nb.duplicate()
 	press.call("stick")
-	check("Stick click: Tools menu (Rotate/Move, Scale, Edit, Player move, Tape, Area, Volume, Cable run, Grid, Reset position, Show hidden; Box draw in the objects menu)", main.menu.is_open and main.menu_kind == "tools" and main.menu.items.size() == 12 and main.menu.item("snapangle") != null and main.menu.item("showhidden") != null and main.menu.item("cable") != null and main.menu.item("tape") != null and main.menu.item("volume") != null and main.menu.item("boxdraw") == null and main.menu.item("grid") != null and main.menu.item("circle") == null and main.menu.item("angle") == null and main.menu.item("path") == null and main.menu.item("freedraw") == null and main.menu.item("playermove") != null and main.menu.item("edit") != null and main.menu.item("units") == null, str(main.menu.items.size()))
+	check("Stick click: Tools menu (Rotate/Move, Scale, Edit, Player move, Box draw, Tape, Area, Volume, Cable run, Grid, Reset position, Show hidden)", main.menu.is_open and main.menu_kind == "tools" and main.menu.items.size() == 13 and main.menu.item("snapangle") != null and main.menu.item("showhidden") != null and main.menu.item("cable") != null and main.menu.item("tape") != null and main.menu.item("volume") != null and main.menu.item("boxdraw") != null and main.menu.item("grid") != null and main.menu.item("circle") == null and main.menu.item("angle") == null and main.menu.item("path") == null and main.menu.item("freedraw") == null and main.menu.item("playermove") != null and main.menu.item("edit") != null and main.menu.item("units") == null, str(main.menu.items.size()))
 	check("...it pops up 70 cm in front of that controller", absf(main.menu.global_position.distance_to(cu.node.global_position) - 0.7) < 0.01, str(main.menu.global_position))
 	var mp0: Vector3 = main.menu.global_position
 	cu.node.position += Vector3(0.3, 0.1, -0.2)
@@ -788,6 +811,30 @@ func run(m) -> void:
 	main.on_trigger_down(cu, {"trigger": true})
 	check("...any pick closes it (Reset position too)", not main.menu.is_open)
 	cu.ui = null
+	# v0.46: hold the stick click, point at a tool, let go: picked and closed. Tools menu only.
+	var sdown: Dictionary = nb.duplicate()
+	sdown["stick"] = true
+	cu.btn = nb.duplicate()
+	main.process_input(cu, sdown)
+	check("Hold stick click: the Tools menu opens", main.menu.is_open and main.menu_kind == "tools" and main.menu_hold == cu)
+	cu.stick_down_at -= 0.5
+	cu.ui = {"panel": main.menu, "id": "boxdraw", "dist": 0.7, "point": main.menu.global_position}
+	main.process_input(cu, nb.duplicate())
+	check("...point at Box draw and let go: Box draw is picked and the menu closes", main.mode == "boxdraw" and not main.menu.is_open)
+	main.set_tool("select")
+	cu.ui = null
+	cu.btn = nb.duplicate()
+	main.process_input(cu, sdown)
+	cu.stick_down_at -= 0.5
+	main.process_input(cu, nb.duplicate())
+	check("...let go over nothing: it closes, nothing changes", main.mode == "select" and not main.menu.is_open)
+	cu.btn = nb.duplicate()
+	main.process_input(cu, sdown)
+	cu.ui = {"panel": main.menu, "id": "tape", "dist": 0.7, "point": main.menu.global_position}
+	main.process_input(cu, nb.duplicate())
+	check("...a quick click still leaves it open (nothing picked on release)", main.menu.is_open and main.mode == "select")
+	cu.ui = null
+	main.close_menu()
 	cu.stick_down_at = -10.0
 	press.call("stick")
 	press.call("stick")
@@ -1083,21 +1130,34 @@ func run(m) -> void:
 	main.on_button("back")
 	main.close_menu()
 
-	# Player move: left stick slides you (the room moves the other way), right stick turns 15°; Reset position.
+	# Player move (v0.46 swap): left stick forward/back + turn; right stick up/down + sideways. Reset position.
 	main.set_tool("playermove")
 	var home: Transform3D = main.content.transform
 	var pl = main.ctrls[0]
 	pl.drag = null
 	main.player_move(pl, {"sx": 0.0, "sy": 1.0}, 0.5)
 	var moved: Vector3 = main.content.transform.origin - home.origin
-	check("Player move: left stick slides you through the room (75 cm in ½ s at full tilt)", absf(moved.length() - 0.75) < 0.01 and absf(moved.y) < 0.001, str(moved))
+	check("Player move: left stick forward walks you (75 cm in ½ s at full tilt)", absf(moved.length() - 0.75) < 0.01 and absf(moved.y) < 0.001, str(moved))
+	var yaw0: float = main.yaw_of_quat(main.content.quaternion)
+	main.player_move(pl, {"sx": 1.0, "sy": 0.0}, 0.25)
+	check("Left stick left/right turns you smoothly (15° in ¼ s at full tilt, no snap)", absf(absf(rad_to_deg(main.yaw_of_quat(main.content.quaternion) - yaw0)) - 15.0) < 0.01, str(rad_to_deg(main.yaw_of_quat(main.content.quaternion))))
 	var pr = main.ctrls[1]
 	pr.drag = null
-	main.player_move(pr, {"sx": 1.0, "sy": 0.0}, 0.25)
-	check("Right stick left/right turns you smoothly (15° in ¼ s at full tilt, no snap)", absf(absf(rad_to_deg(main.yaw_of_quat(main.content.quaternion) - main.yaw_of_quat(home.basis.get_rotation_quaternion()))) - 15.0) < 0.01, str(rad_to_deg(main.yaw_of_quat(main.content.quaternion))))
+	var o0: Vector3 = main.content.transform.origin
+	var q0: Quaternion = main.content.quaternion
+	main.player_move(pr, {"sx": 1.0, "sy": 0.0}, 0.5)
+	var side: Vector3 = main.content.transform.origin - o0
+	check("Right stick left/right slides you sideways (75 cm, no turn, no lift)", absf(side.length() - 0.75) < 0.01 and absf(side.y) < 0.001 and main.content.quaternion.is_equal_approx(q0), str(side))
 	main.player_move(pr, {"sx": 0.0, "sy": 0.5}, 0.1)
 	var y1: float = main.content.transform.origin.y
 	check("Right stick up raises you smoothly (the room goes down a little)", y1 < home.origin.y and y1 > home.origin.y - 0.1, str(y1))
+	# v0.46: the floor goes with the room. Lifted 1 m: a box dropped in the room lands on the room's floor, not the real one.
+	main.player_move(pr, {"sx": 0.0, "sy": 1.0}, 1.0 / main.PLAYER_LIFT_SPEED)
+	var fl46 = main.make_shape("box", {"x": 0.3, "y": 0.3, "z": 0.3}, Vector3(37.3, 1.0, 41.3))
+	main.settle(fl46)
+	check("Player move lifted: the floor moves with the room (dropped box lands on y = 0 of the room)", absf(fl46.node.position.y - 0.15) < 0.005, str(fl46.node.position.y))
+	main.remove_shape(fl46)
+	main.player_move(pr, {"sx": 0.0, "sy": -1.0}, 1.0 / main.PLAYER_LIFT_SPEED)
 	main.player_move(pr, {"sx": 0.0, "sy": -1.0}, 1.0)
 	check("Right stick down lowers you", main.content.transform.origin.y > y1 + 0.5, str(main.content.transform.origin.y))
 	main.on_button("resetpos")

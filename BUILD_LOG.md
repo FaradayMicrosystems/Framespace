@@ -242,3 +242,6 @@ A rough, conventional estimate for the same scope by one experienced WebXR devel
 
 ## v0.45 + Showcase 0.1 (2026-12-16)
 - 08:52 (Brisbane) go: Framespace Showcase, an Android companion app (rooms in AR, add / move small things, Box it for custom objects), and Wi-Fi sharing with the headset (Share to phone). Releases now hold both apps, each with its own version. ETA given: 90 min. AI: design, code, phone APK built without Android Studio, 14 new headset self-tests (429/429), 31 phone tests that run the real headset app and the phone app together. Not yet tried on a real phone.
+
+## v0.46 (2026-12-19)
+- 18:38 (Brisbane) go, by voice: 5 fixes. Structures get real floors, and the floor follows the room in Player move. Pin / Unpin targets what you point at, not the structure you're inside. Player move sticks swapped (left = walk + turn, right = up/down + sideways). Box draw in the Tools menu, plus hold-and-release picking on the Tools menu only (X / A back to click-only). ETA given: 35 min. AI: took the list by voice, wrote the code and 13 new self-tests (442/442), and released it.
