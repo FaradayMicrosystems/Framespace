@@ -53,7 +53,18 @@ func run(m) -> void:
 	check("Yamaha XSR900 GP replaces the old motorcycle", labels.has("Yamaha XSR900 GP") and not labels.has("Motorcycle"))
 	var c20 = main.PALETTE[labels.find("20ft container")]
 	check("20ft container is 6058 x 2438 x 2591 mm outside", is_equal_approx(c20.dims.x, 6.058) and is_equal_approx(c20.dims.y, 2.591), str(c20.dims))
-	check("Palette loaded from objects.csv (158 objects, in 11 categories; v0.53a: tool trays gone, the chest replaces them)", main.PALETTE.size() == 158 and main.categories().size() == 11 and main.PALETTE[0].cat == "Pallets & boxes", str(main.PALETTE.size()))
+	check("Palette loaded from objects.csv (159 objects, in 11 categories; v0.53a: tool trays gone, the chest replaces them)", main.PALETTE.size() == 159 and main.categories().size() == 11 and main.PALETTE[0].cat == "Pallets & boxes", str(main.PALETTE.size()))
+	var gren_i := main.PALETTE.find_custom(func(pp): return pp.label == "Ineos Grenadier Station Wagon")
+	var gren_ok := false
+	if gren_i >= 0:
+		var gp: Dictionary = main.PALETTE[gren_i]
+		var gs = main.make_shape(gp.type, gp.dims, Vector3(90, 1, 90), Quaternion.IDENTITY, "gren test", gp.get("outline"))
+		gren_ok = gs.color.g > 0.9 and gs.color.r < 0.3 and gs.color.b < 0.5 and gs.wire_mat.albedo_color.g > 0.9 and gp.cat == "Vehicles" and is_equal_approx(gp.dims.x, 4.855)
+		if gs.node.get_parent() != null:
+			gs.node.get_parent().remove_child(gs.node)
+		gs.node.queue_free()
+		main.shapes.erase(gs)
+	check("0.53.1: Ineos Grenadier Station Wagon is in Vehicles at 4855 mm and its wireframe draws green (objects.csv color column)", gren_ok, str(gren_i))
 	check("AU pallet loaded, old Person cylinder, Wheelchair turn, Office desk, Car (sedan), 42/48 RU racks and the 50 cm spacer are gone", not (labels.has("Rack 42RU 1200D") or labels.has("Rack 48RU 1200D") or labels.has("Shelf spacer 50 cm") or labels.has("AU pallet loaded") or labels.has("Person 1.75 m") or labels.has("Wheelchair turn") or labels.has("Office desk") or labels.has("Car (sedan)")))
 	var ibc = main.PALETTE[labels.find("IBC 1000 L")] if labels.has("IBC 1000 L") else null
 	check("IBC 1000 L is a real wireframe (cage, tank, base), not a plain box", ibc != null and ibc.outline.parts.size() > 60)
@@ -1683,7 +1694,7 @@ func run(m) -> void:
 		for it in q53_ch.items_for(di):
 			if it.kind == "obj":
 				q53_n_objs += 1
-	check("...every object in objects.csv is in a drawer (158)", q53_n_objs == main.PALETTE.size(), str(q53_n_objs))
+	check("...every object in objects.csv is in a drawer (159)", q53_n_objs == main.PALETTE.size(), str(q53_n_objs))
 	check("...no tool trays anywhere (the chest replaces them)", not main.PALETTE.any(func(pp): return pp.get("outline", {}).get("tooltray", false)))
 	var q53_tools_items: Array = q53_ch.items_for(0)
 	check("...Tools drawer: 7 held tools, the 2 whiteboards, 15 pointer modes", q53_tools_items.size() == 24 and q53_tools_items.filter(func(it): return it.kind == "tool").size() == 7 and q53_tools_items.filter(func(it): return it.kind == "mode").size() == 15, str(q53_tools_items.size()))

@@ -283,6 +283,12 @@ static func parse_objects(text: String) -> Array:
 			if not item.has("outline"):
 				item["outline"] = {}
 			item.outline["hitch"] = hz
+		# color (optional): hex rrggbb wireframe colour override (0.53.1: the green Grenadier)
+		var hexc := String(row.get("color", "")).strip_edges().trim_prefix("#")
+		if hexc.length() == 6 and hexc.is_valid_hex_number():
+			if not item.has("outline"):
+				item["outline"] = {}
+			item.outline["color"] = hexc.to_lower()
 		out.append(item)
 	return out
 
@@ -952,6 +958,8 @@ func make_shape(type: String, dims: Dictionary, pos: Vector3, rot := Quaternion.
 	s.dims = dims.duplicate()
 	s.orig_dims = (orig if orig is Dictionary and not orig.is_empty() else dims).duplicate()
 	s.color = COLORS[type]
+	if outline is Dictionary and String(outline.get("color", "")).length() == 6:
+		s.color = Color(String(outline.color))   # objects.csv color column
 	if sname == "":
 		counters[type] += 1
 		sname = "%s %d" % [NAMES[type], counters[type]]
