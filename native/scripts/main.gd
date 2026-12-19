@@ -243,10 +243,13 @@ static func parse_objects(text: String) -> Array:
 		if mt.begins_with("boardfree:"):
 			bfree = true                     # v0.51: a board that floats where you leave it (A1 notepad)
 			mt = "board:" + mt.substr(10)
-		if mt == "tooltray":
+		if mt == "tooltray" or mt == "tooltrayfollow":
 			if not item.has("outline"):
 				item["outline"] = {}
 			item.outline["tooltray"] = true  # v0.51: tools lie in it; reach in to pick one up, grip over it to put one back
+			item.outline["mount"] = "free"   # v0.52: floats where you leave it
+			if mt == "tooltrayfollow":
+				item.outline["follow"] = true # v0.52: keeps its place next to you, gliding after you
 		if mt.begins_with("board:"):
 			# v0.50.1 "board:t/y0/y1/z0/z1" (mm): half-thickness of the writing face, its height range from the bottom, its width range from the side
 			var bv := mt.substr(6).split("/")
@@ -3107,6 +3110,7 @@ func read_buttons(c: Ctrl) -> Dictionary:
 		"stick": n.is_button_pressed(&"primary_click"),
 		"menu": n.is_button_pressed(&"menu_button"),
 		"sx": stick.x, "sy": stick.y,
+		"tv": trig,                       # v0.52: analog trigger (0..1), for the Delete gun's full pull
 	}
 
 
@@ -5005,6 +5009,7 @@ func update_preview() -> void:
 func _process(delta: float) -> void:
 	var space := get_world_3d().direct_space_state
 	update_tray_slots()
+	update_follow_trays(delta)
 	for c in ctrls:
 		update_pointer(c, space)
 		process_input(c, read_buttons(c))
@@ -5795,13 +5800,15 @@ const BOARD_Y := [725.0 / 1900.0 - 0.5, 1875.0 / 1900.0 - 0.5]
 const BOARD_Z := [75.0 / 1900.0 - 0.5, 1825.0 / 1900.0 - 0.5]
 const HELD_HINTS := {
 	"tape": "Tape measure: the hook is 10 cm out and catches corners, edges and surfaces. Trigger hooks it, pull the tape out, trigger again (or let go after a pull) pins the measurement. Grip retracts. Stick click puts it away.",
-	"gun": "Gun: stick up / down changes mode: CUT (orange), COPY (cyan), DELETE (red), PIN (purple). Cut: shoot an object in, shoot again where it goes, grip puts it back. Copy: load once, every trigger fires a copy, grip empties. Delete: shoot to delete (Undo brings it back). Pin: shoot to pin or unpin. Stick click puts the gun away.",
-	"eraser": "Eraser: hold trigger and rub through drawings (3 cm around the tip). Undo brings them back. Stick click puts it away.",
+	"gun": "Gun: stick up / down changes mode: CUT (orange), COPY (cyan), DELETE (red), PIN (purple). Cut: shoot an object in, shoot again where it goes, grip puts it back. Copy: load once, every trigger fires a copy, grip empties. Delete: pull the trigger all the way to delete (Undo brings it back). Pin: shoot to pin or unpin. Stick click puts the gun away.",
+	"eraser": "Eraser: hold trigger and rub through drawings or measurements (3 cm around the tip). Undo brings them back. Stick click puts it away.",
 }
 var strokes: Array = []         # [{color, w, pts, board: Shape or null, node}] pts are content-local (board-local on a board)
 var pen_w := 0.002
 var pen_color := "green"        # v0.51: one pen; stick left / right changes colour
 const GUN_MODES := ["cut", "copy", "delete", "pin"]
+const DELETE_PULL := 0.95       # v0.52: Delete needs the trigger pulled all the way...
+const DELETE_HOLD := 0.10       # ...and held there 100 ms
 const GUN_COLORS := {"cut": Color("ff9f43"), "copy": Color("4dd9ff"), "delete": Color("ff2d2d"), "pin": Color("b388ff")}
 
 
@@ -5815,14 +5822,14 @@ func held_items() -> Array:
 		out.append({"id": "tool:" + id, "label": label + (": IN HAND" if held.has(id) else ""), "sub": sub, "color": col, "active": held.has(id)})
 	add.call("tape", "Tape measure", "hook it, pull it out", C_YELLOW)
 	add.call("gun", "Gun", "cut, copy, delete, pin: stick up/down", GUN_COLORS.cut)
-	add.call("pen", "Pen", "stick up/down width, left/right colour", PEN_COLORS[pen_color])
+	add.call("pen", "Pen", "stick up/down colour, left/right width", PEN_COLORS[pen_color])
 	add.call("eraser", "Eraser", "rub out drawings", Color("ffb3e6"))
 	return out
 
 
 ## Everything in the Tools tab: held tools, Tools objects (whiteboard), modes, drawing tools, settings toggles.
 func tools_tab_items() -> Array:
-	var out := held_items()
+	var out := []                   # v0.52: tape, gun, pen and eraser live in the tool trays now
 	for i in PALETTE.size():
 		if PALETTE[i].get("cat", "") == TOOLS_CAT:
 			out.append({"id": "obj:%d" % i, "label": PALETTE[i].label, "sub": "tools lie in it" if PALETTE[i].get("outline", {}).get("tooltray", false) else "place it, write on it", "color": Color.WHITE})
@@ -5869,8 +5876,10 @@ func equip(c: Ctrl, t: String) -> void:
 	c.tool_mesh.mesh = _held_mesh(t)
 	c.tool_mesh.material_override = _unlit(GUN_COLORS[gmode] if t == "gun" else held_color(t))
 	c.node.add_child(c.tool_mesh)
+	if t == "gun":
+		gun_label(c)
 	if t.begins_with("pen:"):
-		set_status("Pen (%s): hold trigger to draw. Within 60 cm of a whiteboard it goes flat onto the board, and a dot shows where the tip will draw. Stick up/down = thickness (%s mm), left/right = colour. Stick click puts it away." % [PEN_NAMES[t.substr(4)], _mm(pen_w)])
+		set_status("Pen (%s): hold trigger to draw. Within 60 cm of a whiteboard it goes flat onto the board, and a dot shows where the tip will draw. Stick up/down = colour, left/right = thickness (%s mm). Stick click puts it away." % [PEN_NAMES[t.substr(4)], _mm(pen_w)])
 	else:
 		set_status(HELD_HINTS.get(t, ""))
 	haptic(c, 0.5, 0.04)
@@ -5970,27 +5979,39 @@ func held_frame(c: Ctrl) -> void:
 			c.latch_y = true
 			var gi := GUN_MODES.find(gun_mode(c))
 			gun_set_mode(c, GUN_MODES[posmod(gi + (-1 if gy > 0 else 1), GUN_MODES.size())])
+		if c.tool_state.get("del_arm", false):
+			if float(b.get("tv", 0.0)) >= DELETE_PULL:
+				var now := Time.get_ticks_msec() / 1000.0
+				if not c.tool_state.has("full_t"):
+					c.tool_state["full_t"] = now
+				elif now - float(c.tool_state.full_t) >= DELETE_HOLD:
+					c.tool_state["del_arm"] = false
+					c.tool_state.erase("full_t")
+					gun_fire(c)
+			else:
+				c.tool_state.erase("full_t")
 	elif c.tool.begins_with("pen:"):
-		var sx: float = b.get("sx", 0.0)
-		if absf(sx) < 0.3:
-			c.tool_state["lx"] = false
-		elif not c.tool_state.get("lx", false) and absf(sx) > 0.7:
-			c.tool_state["lx"] = true
+		# v0.52: stick up / down = colour, left / right = thickness (swapped from v0.51)
+		var cy: float = b.get("sy", 0.0)
+		if absf(cy) < 0.3:
+			c.tool_state["ly"] = false
+		elif not c.tool_state.get("ly", false) and absf(cy) > 0.7:
+			c.tool_state["ly"] = true
 			var ci := PEN_ORDER.find(c.tool.substr(4))
-			pen_color = PEN_ORDER[posmod(ci + (1 if sx > 0 else -1), PEN_ORDER.size())]
+			pen_color = PEN_ORDER[posmod(ci + (1 if cy > 0 else -1), PEN_ORDER.size())]
 			c.tool = "pen:" + pen_color
 			c.tool_state.erase("cur")          # the next point starts a stroke in the new colour
 			if c.tool_mesh != null and is_instance_valid(c.tool_mesh):
 				c.tool_mesh.material_override = _unlit(PEN_COLORS[pen_color])
 			set_status("Pen: %s." % PEN_NAMES[pen_color])
 			haptic(c, 0.2, 0.015)
-		var sy: float = b.get("sy", 0.0)
-		if absf(sy) < 0.3:
-			c.latch_y = false
-		elif not c.latch_y and absf(sy) > 0.7:
-			c.latch_y = true
+		var wx: float = b.get("sx", 0.0)
+		if absf(wx) < 0.3:
+			c.tool_state["lx"] = false
+		elif not c.tool_state.get("lx", false) and absf(wx) > 0.7:
+			c.tool_state["lx"] = true
 			var i := PEN_WIDTHS.find(pen_w)
-			i = clampi((i if i >= 0 else 2) + (1 if sy > 0 else -1), 0, PEN_WIDTHS.size() - 1)
+			i = clampi((i if i >= 0 else 2) + (1 if wx > 0 else -1), 0, PEN_WIDTHS.size() - 1)
 			pen_w = PEN_WIDTHS[i]
 			set_status("Pen thickness %s mm." % _mm(pen_w))
 			haptic(c, 0.2, 0.015)
@@ -6004,7 +6025,12 @@ func held_trigger_down(c: Ctrl) -> void:
 	last_ctrl = c
 	match c.tool:
 		"tape": tape_trigger(c)
-		"gun": gun_fire(c)
+		"gun":
+			if gun_mode(c) == "delete":
+				c.tool_state["del_arm"] = true     # v0.52: fires on a full pull held 100 ms (held_frame)
+				c.tool_state.erase("full_t")
+			else:
+				gun_fire(c)
 		"eraser": eraser_down(c)
 		_:
 			if c.tool.begins_with("pen:"):
@@ -6022,6 +6048,9 @@ func held_trigger_up(c: Ctrl) -> void:
 		pen_up(c)
 	elif c.tool == "eraser":
 		eraser_up(c)
+	elif c.tool == "gun":
+		c.tool_state["del_arm"] = false
+		c.tool_state.erase("full_t")
 
 
 func held_grip_down(c: Ctrl) -> void:
@@ -6126,11 +6155,33 @@ func gun_set_mode(c: Ctrl, m: String) -> void:
 	c.tool_state["gmode"] = m
 	if c.tool_mesh != null and is_instance_valid(c.tool_mesh):
 		c.tool_mesh.material_override = _unlit(GUN_COLORS[m])
+	gun_label(c)
 	set_status({"cut": "Gun: CUT. Shoot an object in, shoot again where it goes. Grip puts it back.",
 		"copy": "Gun: COPY. Load once, every trigger fires a copy. Grip empties it.",
-		"delete": "Gun: DELETE. Shoot an object to delete it. Undo brings it back.",
+		"delete": "Gun: DELETE. Pull the trigger all the way to delete what you aim at. Undo brings it back.",
 		"pin": "Gun: PIN. Shoot an object to pin or unpin it."}[m])
 	haptic(c, 0.5 if m == "delete" else 0.25, 0.03)
+
+
+## v0.52: the mode written in big letters on top of the gun, in its colour, always facing you.
+func gun_label(c: Ctrl) -> void:
+	if c.tool_mesh == null or not is_instance_valid(c.tool_mesh):
+		return
+	var l: Label3D = c.tool_mesh.get_node_or_null("ModeLabel")
+	if l == null:
+		l = Label3D.new()
+		l.name = "ModeLabel"
+		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		l.no_depth_test = true
+		l.font_size = 64
+		l.outline_size = 12
+		l.outline_modulate = Color(0, 0, 0, 0.85)
+		l.pixel_size = 0.0004
+		l.position = Vector3(0, 0.045, -0.07)
+		c.tool_mesh.add_child(l)
+	var m := gun_mode(c)
+	l.text = m.to_upper()
+	l.modulate = GUN_COLORS[m]
 
 
 func _gun_empty(c: Ctrl, loud := true) -> void:
@@ -6548,6 +6599,58 @@ func update_tray_slots() -> void:
 						mi.material_override = _unlit(PEN_COLORS[pen_color])
 
 
+# v0.52 following tray: locked to your body (position + walking direction, not head tilt). It ignores small
+# moves; once you've moved FOLLOW_MOVE or turned FOLLOW_TURN it glides to its place over about a second.
+const FOLLOW_MOVE := 0.30
+const FOLLOW_TURN := deg_to_rad(25.0)
+const FOLLOW_RATE := 4.0        # smoothing rate: ~1 s to settle
+var follow_state := {}          # Shape -> {rel: Transform3D, anchor: Transform3D}
+
+
+## Your body frame in content space: head position, facing the way you look but kept level.
+func body_xf() -> Transform3D:
+	if camera == null or not camera.is_inside_tree():
+		return Transform3D.IDENTITY
+	var g := camera.global_transform
+	var f := -g.basis.z
+	f.y = 0.0
+	var yaw := atan2(-f.x, -f.z) if f.length() > 0.01 else 0.0
+	return content.global_transform.affine_inverse() * Transform3D(Basis(Vector3.UP, yaw), g.origin)
+
+
+func _held_by_hand(s: Shape) -> bool:
+	for k in ctrls:
+		if k.drag != null and k.drag.get("shape") == s:
+			return true
+	return false
+
+
+func update_follow_trays(dt: float, body = null) -> void:
+	var b: Transform3D = body if body != null else body_xf()
+	for s: Shape in shapes:
+		if not s.outline.get("follow", false) or s.hidden:
+			continue
+		var st: Dictionary = follow_state.get(s, {})
+		if st.is_empty() or _held_by_hand(s):
+			# Just placed (or being carried): wherever it is now becomes its spot next to you.
+			follow_state[s] = {"rel": b.affine_inverse() * s.node.transform, "anchor": b}
+			continue
+		var reaching := false
+		for k in ctrls:
+			if tray_under_hand(k) == s:
+				reaching = true
+		if reaching:
+			continue                    # never slide away from a hand reaching in
+		var a: Transform3D = st.anchor
+		var moved := Vector2(b.origin.x - a.origin.x, b.origin.z - a.origin.z).length() > FOLLOW_MOVE or absf(b.origin.y - a.origin.y) > FOLLOW_MOVE
+		var turned := absf(wrapf(b.basis.get_euler().y - a.basis.get_euler().y, -PI, PI)) > FOLLOW_TURN
+		if moved or turned:
+			st.anchor = b
+		var goal: Transform3D = st.anchor * st.rel
+		var t := 1.0 - exp(-FOLLOW_RATE * dt)
+		s.node.transform = s.node.transform.interpolate_with(goal, t)
+
+
 ## Empty hand near a tool in a tray: pick it up. Returns true if it did.
 func tray_pick(c: Ctrl) -> bool:
 	var best := ""
@@ -6594,6 +6697,7 @@ func eraser_down(c: Ctrl) -> void:
 ## or crosses it (a whole letter), on the same board or in the air. Undo brings it back.
 func eraser_hold(c: Ctrl) -> void:
 	var p := held_tip(c)
+	erase_measures(c, p)
 	var live := []
 	for st in strokes:
 		if st.board != null and not (st.board in shapes):
@@ -6618,6 +6722,33 @@ func eraser_hold(c: Ctrl) -> void:
 		remove_stroke(st)
 	c.tool_state["changed"] = true
 	haptic(c, 0.3, 0.03)
+
+
+## v0.52: rubbing through a measurement (tape line, circle, rect, height...) removes the whole measurement.
+func erase_measures(c: Ctrl, p: Vector3) -> void:
+	for m: Measure in measures.duplicate():
+		if _measure_dist(m, p) <= ERASER_R:
+			remove_measure(m)
+			c.tool_state["mgone"] = c.tool_state.get("mgone", []) + [m]
+			c.tool_state["changed"] = true
+			haptic(c, 0.4, 0.03)
+
+
+func _measure_dist(m: Measure, p: Vector3) -> float:
+	var best := INF
+	if m.type == "circle" and m.r > 0.0:
+		var v := p - m.center
+		var h := v.dot(m.normal)
+		var flat := (v - m.normal * h).length()
+		best = Vector2(flat - m.r, h).length()
+	var pts: Array = m.points
+	if pts.size() == 1:
+		best = minf(best, pts[0].distance_to(p))
+	for i in range(pts.size() - 1):
+		best = minf(best, Geometry3D.get_closest_point_to_segment(p, pts[i], pts[i + 1]).distance_to(p))
+	if m.type in ["rect", "area", "path"] and pts.size() > 2 and m.type != "path":
+		best = minf(best, Geometry3D.get_closest_point_to_segment(p, pts[-1], pts[0]).distance_to(p))
+	return best
 
 
 const STROKE_JOIN := 0.015   # v0.49: strokes closer than 1.5 cm (plus their thickness) count as one drawing
@@ -6668,10 +6799,15 @@ func eraser_up(c: Ctrl) -> void:
 	c.tool_state["erasing"] = false
 	if c.tool_state.get("changed", false):
 		var snap: Array = c.tool_state.snap
-		push_history(func(): restore_strokes(snap))
+		var mg: Array = c.tool_state.get("mgone", [])
+		push_history(func():
+			restore_strokes(snap)
+			for m in mg:
+				restore_measure(m))
 		set_status("Erased. Undo brings it back.")
 		persist()
 	c.tool_state.erase("snap")
+	c.tool_state.erase("mgone")
 
 
 # ---------------------------------------------------------------- saving drawings

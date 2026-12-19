@@ -53,7 +53,7 @@ func run(m) -> void:
 	check("Yamaha XSR900 GP replaces the old motorcycle", labels.has("Yamaha XSR900 GP") and not labels.has("Motorcycle"))
 	var c20 = main.PALETTE[labels.find("20ft container")]
 	check("20ft container is 6058 x 2438 x 2591 mm outside", is_equal_approx(c20.dims.x, 6.058) and is_equal_approx(c20.dims.y, 2.591), str(c20.dims))
-	check("Palette loaded from objects.csv (158 objects, in 11 categories; v0.51: floating A1 whiteboard + tool tray)", main.PALETTE.size() == 158 and main.categories().size() == 11 and main.PALETTE[0].cat == "Pallets & boxes", str(main.PALETTE.size()))
+	check("Palette loaded from objects.csv (160 objects, in 11 categories; v0.52: following tool tray + fish table)", main.PALETTE.size() == 160 and main.categories().size() == 11 and main.PALETTE[0].cat == "Pallets & boxes", str(main.PALETTE.size()))
 	check("AU pallet loaded, old Person cylinder, Wheelchair turn, Office desk, Car (sedan), 42/48 RU racks and the 50 cm spacer are gone", not (labels.has("Rack 42RU 1200D") or labels.has("Rack 48RU 1200D") or labels.has("Shelf spacer 50 cm") or labels.has("AU pallet loaded") or labels.has("Person 1.75 m") or labels.has("Wheelchair turn") or labels.has("Office desk") or labels.has("Car (sedan)")))
 	var ibc = main.PALETTE[labels.find("IBC 1000 L")] if labels.has("IBC 1000 L") else null
 	check("IBC 1000 L is a real wireframe (cage, tank, base), not a plain box", ibc != null and ibc.outline.parts.size() > 60)
@@ -1492,7 +1492,7 @@ func run(m) -> void:
 	for i in main.PALETTE.size():
 		if main.PALETTE[i].label.begins_with("Whiteboard 1800"):
 			wbi = i
-	check("v0.51 Tools tab: tape, one gun, one pen, eraser (6 pen colours: green, red, dark blue, black, dark grey, yellow), whiteboard, pointer modes, draw tools, grid", tt_ids.slice(0, 4) == ["tool:tape", "tool:gun", "tool:pen", "tool:eraser"] and main.PEN_ORDER == ["green", "red", "darkblue", "black", "grey", "yellow"] and not tt_ids.has("tool:pen:white") and not tt_ids.has("tool:pen:lightblue") and main.PEN_COLORS.grey.v < 0.45 and tt_ids.has("obj:%d" % wbi) and tt_ids.has("mode:select") and not tt_ids.has("mode:tape") and not tt_ids.has("mode:area") and not tt_ids.has("mode:volume") and tt_ids.has("side:box") and tt_ids.has("side:trace") and tt_ids.has("mode:grid"), str(tt_ids))
+	check("v0.52 Tools tab: no loose tape / gun / pen / eraser (they live in the trays); whiteboard, both tool trays, pointer modes, draw tools, grid", not tt_ids.any(func(x): return String(x).begins_with("tool:")) and tt_ids.size() == 17 and main.PEN_ORDER == ["green", "red", "darkblue", "black", "grey", "yellow"] and not tt_ids.has("tool:pen:white") and not tt_ids.has("tool:pen:lightblue") and main.PEN_COLORS.grey.v < 0.45 and tt_ids.has("obj:%d" % wbi) and tt_ids.has("mode:select") and not tt_ids.has("mode:tape") and not tt_ids.has("mode:area") and not tt_ids.has("mode:volume") and tt_ids.has("side:box") and tt_ids.has("side:trace") and tt_ids.has("mode:grid"), str(tt_ids))
 	main.scroll_tray(2)
 	check("v0.48: Tools tab shows everything, 4 wide, no scrolling", main.tray_items().size() == tt_ids.size() and main.tray_count() == tt_ids.size() and main.tray_scroll == 0 and main.TRAY_COLS == 4, str(main.tray_items().size()))
 	main.tray_page = "custom"
@@ -1515,13 +1515,14 @@ func run(m) -> void:
 	check("...as a thin tube (2 mm, v0.50.1), green", main.strokes[-1].node.mesh.get_surface_count() == 1 and is_equal_approx(main.strokes[-1].w, 0.002) and main.strokes[-1].color == "green")
 	main.undo()
 	check("...Undo takes the stroke away", main.strokes.size() == ns0)
-	hc.btn = {"sy": 1.0}
-	hc.latch_y = false
+	hc.btn = {"sx": 1.0}
+	hc.tool_state["lx"] = false
 	main.held_frame(hc)
-	check("Pen: stick up = thicker (3 mm)", is_equal_approx(main.pen_w, 0.003), str(main.pen_w))
-	hc.btn = {"sy": -1.0}
-	hc.latch_y = false
+	check("v0.52 pen: stick right = thicker (3 mm)", is_equal_approx(main.pen_w, 0.003), str(main.pen_w))
+	hc.btn = {"sx": -1.0}
+	hc.tool_state["lx"] = false
 	main.held_frame(hc)
+	check("...stick left = thinner, colour unchanged", is_equal_approx(main.pen_w, 0.002) and hc.tool == "pen:green")
 	hc.btn = {}
 	# Whiteboard: strokes within 60 cm of the face snap flat onto it (v0.47).
 	var wb = main.make_shape("box", main.PALETTE[wbi].dims, Vector3(50, 0.95, 50), Quaternion.IDENTITY, "Whiteboard 01", main.PALETTE[wbi].outline)
@@ -1690,13 +1691,35 @@ func run(m) -> void:
 	stepg.call(-1.0)
 	check("...again = DELETE (red)", main.gun_mode(hc) == "delete")
 	var gvic = main.make_shape("box", {"x": 0.3, "y": 0.3, "z": 0.3}, Vector3(77, 0.15, 77), Quaternion.IDENTITY, "GunVictim")
+	check("v0.52: the mode is written on the gun (DELETE, in red)", hc.tool_mesh.get_node("ModeLabel").text == "DELETE" and hc.tool_mesh.get_node("ModeLabel").modulate == main.GUN_COLORS.delete)
 	hc.shape_hit = {"shape": gvic, "point": Vector3(77, 0.3, 77), "normal": Vector3.UP, "dist": 1.0}
+	var full_pull := func() -> void:
+		main.held_trigger_down(hc)
+		hc.btn = {"tv": 1.0}
+		main.held_frame(hc)
+		hc.tool_state["full_t"] = Time.get_ticks_msec() / 1000.0 - 0.15
+		main.held_frame(hc)
+		hc.btn = {}
+		main.held_trigger_up(hc)
 	main.held_trigger_down(hc)
-	check("...DELETE: shooting an object deletes it", not (gvic in main.shapes))
+	hc.btn = {"tv": 0.7}
+	main.held_frame(hc)
+	main.held_frame(hc)
+	main.held_trigger_up(hc)
+	check("v0.52 DELETE: a normal (not full) trigger pull does nothing", gvic in main.shapes)
+	main.held_trigger_down(hc)
+	hc.btn = {"tv": 1.0}
+	main.held_frame(hc)
+	main.held_frame(hc)
+	main.held_trigger_up(hc)
+	check("...a full pull let go straight away (under 100 ms) does nothing", gvic in main.shapes)
+	hc.btn = {}
+	full_pull.call()
+	check("...a full pull held 100 ms deletes it", not (gvic in main.shapes))
 	main.undo()
 	check("...Undo brings it back", gvic in main.shapes)
 	stepg.call(-1.0)
-	check("...again = PIN (purple)", main.gun_mode(hc) == "pin")
+	check("...again = PIN (purple), and the label says PIN", main.gun_mode(hc) == "pin" and hc.tool_mesh.get_node("ModeLabel").text == "PIN")
 	main.held_trigger_down(hc)
 	check("...PIN: shooting pins it", gvic.pinned)
 	main.held_trigger_down(hc)
@@ -1706,31 +1729,31 @@ func run(m) -> void:
 	stepg.call(1.0)
 	check("...stick up steps back to COPY", main.gun_mode(hc) == "copy")
 	stepg.call(-1.0)
-	main.held_trigger_down(hc)
+	full_pull.call()
 	check("...DELETE refuses a pinned object", gvic in main.shapes)
 	hc.shape_hit = null
 	stepg.call(-1.0)
 	stepg.call(-1.0)
 	check("...and wraps round to CUT", main.gun_mode(hc) == "cut")
 	hc.btn = {}
-	# v0.51 one pen: stick left / right changes colour.
+	# v0.52 one pen: stick up / down changes colour.
 	main.grab_from_tray(hc, "tool:pen", "trigger")
 	var pc0: String = hc.tool
-	hc.btn = {"sx": 0.0}
+	hc.btn = {"sy": 0.0}
 	main.held_frame(hc)
-	hc.btn = {"sx": 1.0}
+	hc.btn = {"sy": 1.0}
 	main.held_frame(hc)
 	var pc1: String = hc.tool
-	hc.btn = {"sx": 0.0}
+	hc.btn = {"sy": 0.0}
 	main.held_frame(hc)
-	hc.btn = {"sx": 1.0}
+	hc.btn = {"sy": 1.0}
 	main.held_frame(hc)
-	check("v0.51 pen: stick right steps to the next colour each push", pc0 == "pen:green" and pc1 == "pen:red" and hc.tool == "pen:darkblue" and hc.tool_mesh.material_override.albedo_color == main.PEN_COLORS.darkblue, "%s %s %s" % [pc0, pc1, hc.tool])
-	hc.btn = {"sx": 0.0}
+	check("v0.52 pen: stick up steps to the next colour each push", pc0 == "pen:green" and pc1 == "pen:red" and hc.tool == "pen:darkblue" and hc.tool_mesh.material_override.albedo_color == main.PEN_COLORS.darkblue, "%s %s %s" % [pc0, pc1, hc.tool])
+	hc.btn = {"sy": 0.0}
 	main.held_frame(hc)
-	hc.btn = {"sx": -1.0}
+	hc.btn = {"sy": -1.0}
 	main.held_frame(hc)
-	check("...left steps back", hc.tool == "pen:red")
+	check("...down steps back", hc.tool == "pen:red")
 	hc.btn = {}
 	main.unequip(hc, false)
 	main.grab_from_tray(hc, "tool:pen", "trigger")
@@ -1757,8 +1780,55 @@ func run(m) -> void:
 	check("...grip over the tray puts the tool back", hc.tool == "" and tray.node.get_node("TraySlots/gun").visible)
 	hc.o = Vector3(90, 1.2, 90)
 	check("...away from the tray nothing is picked", not main.tray_pick(hc) and main.tray_under_hand(hc) == null)
+	var tp0: Vector3 = tray.node.position + Vector3(0, 1.0, 0)
+	tray.node.position = tp0
+	main.settle(tray)
+	check("v0.52: the tool tray floats: let go in mid-air it stays there", tray.node.position.distance_to(tp0) < 1e-4, str(tray.node.position))
 	main.remove_shape(tray)
+	var fti: int = -1
+	for k in main.PALETTE.size():
+		if main.PALETTE[k].label == "Tool tray (follows you)":
+			fti = k
+	var body0 := Transform3D(Basis.IDENTITY, Vector3(90, 1.6, 90))
+	var ft = main.make_shape("box", main.PALETTE[fti].dims, Vector3(90.4, 1.0, 89.6), Quaternion.IDENTITY, "Tool tray 02", main.PALETTE[fti].outline)
+	hc.o = Vector3(0, -50, 0)
+	for k in main.ctrls:
+		if k != hc:
+			k.o = Vector3(0, -50, 0)
+	main.update_follow_trays(0.016, body0)
+	check("v0.52: a following tool tray (floats, follows)", fti >= 0 and ft.outline.get("follow", false) and main.mount_of(ft) == "free" and ft.outline.get("tooltray", false))
+	for k in 60:
+		main.update_follow_trays(0.016, Transform3D(Basis.IDENTITY, Vector3(90.15, 1.6, 90.1)))
+	check("...small moves (15 cm) don't move it at all", ft.node.position.distance_to(Vector3(90.4, 1.0, 89.6)) < 1e-4, str(ft.node.position))
+	var body1 := Transform3D(Basis(Vector3.UP, deg_to_rad(90.0)), Vector3(92, 1.6, 90))
+	main.update_follow_trays(0.016, body1)
+	var d1: float = ft.node.position.distance_to((body1 * Transform3D(Basis.IDENTITY, Vector3(0.4, -0.6, -0.4))).origin)
+	check("...walking 2 m and turning: it glides, not jumps (first frame moves only a little of the 1.2 m)", d1 > 1.0, str(d1))
+	for k in 180:
+		main.update_follow_trays(0.016, body1)
+	var fwant: Vector3 = (body1 * Transform3D(Basis.IDENTITY, Vector3(0.4, -0.6, -0.4))).origin
+	check("...and settles in the same place next to you within ~3 s", ft.node.position.distance_to(fwant) < 0.01, "%s vs %s" % [ft.node.position, fwant])
+	hc.o = ft.node.position + Vector3(0, 0.1, 0)
+	var fp0: Vector3 = ft.node.position
+	for k in 30:
+		main.update_follow_trays(0.016, Transform3D(Basis.IDENTITY, Vector3(95, 1.6, 95)))
+	check("...it holds still while your hand is reaching into it", ft.node.position.distance_to(fp0) < 1e-4)
+	hc.o = Vector3(0, -50, 0)
+	main.remove_shape(ft)
 	main.remove_shape(gvic)
+	# v0.52 eraser also rubs out measurements.
+	var em = main.create_measure("line", [Vector3(88, 1.0, 88), Vector3(89, 1.0, 88)])
+	main.grab_from_tray(hc, "tool:eraser", "trigger")
+	var emp: Vector3 = (em.points[0] + em.points[1]) / 2.0 if em != null else Vector3.ZERO
+	hc.d = Vector3(0, 0, -1)
+	hc.o = emp + Vector3(0, 0.01, 0) - hc.d * main.HELD_TIP
+	var nm0: int = main.measures.size()
+	main.held_trigger_down(hc)
+	main.held_trigger_up(hc)
+	check("v0.52 eraser: rubbing through a tape / measurement line removes the whole measurement", em != null and not (em in main.measures) and main.measures.size() == nm0 - 1)
+	main.undo()
+	check("...Undo brings it back", em in main.measures)
+	main.unequip(hc, false)
 	main.grab_from_tray(hc, "tool:gun", "trigger")
 	# Stick click puts the tool away.
 	var nb4 := {"high": false, "low": false, "trigger": false, "grip": false, "stick": false, "menu": false, "sx": 0.0, "sy": 0.0}

@@ -263,3 +263,6 @@ A rough, conventional estimate for the same scope by one experienced WebXR devel
 
 ## v0.51 (2026-12-20)
 - 07:09 (Brisbane) go, by voice: one gun with cut / copy / delete / pin modes on the stick, one pen with colour on stick left / right, a spawnable tool tray you pick tools out of and put them back into, and the A1 whiteboard floating free. ETA given: 45 min. AI: code, 26 new self-tests, release.
+
+## v0.52.0 (2026-12-20)
+- 07:54 (Brisbane) go, by voice: gun mode lettering, full-pull Delete (100 ms), pen controls swapped, floating tool tray, a body-locked tool tray that glides after you, Tools menu reduced to the trays, eraser removes measurements, folding fish table, stretcher cot legs fixed. First release on Aurora's new numbering (major / feature / fix). ETA given: 35 min. AI: code, 20 new self-tests, release.

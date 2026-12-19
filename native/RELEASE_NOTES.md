@@ -1,23 +1,24 @@
-# Framespace 0.51 (Quest 3)
+# Framespace 0.52.0 (Quest 3)
 
 **Install:** sideload `framespace.apk` over the version you have. Your rooms are kept.
 
-- **One gun, four modes:** the cut gun and copy gun are now one **Gun** (Y / B > Tools). Stick up / down on the gun hand steps through **CUT** (orange, the default), **COPY** (cyan), **DELETE** (red) and **PIN** (purple). The gun's colour shows the mode.
-  - Cut: shoot an object in, shoot again where it goes. Grip puts it back.
-  - Copy: load once, every trigger fires a copy. Grip empties it.
-  - Delete: shoot an object to delete it. Undo brings it back. Pinned things can't be deleted.
-  - Pin: shoot an object to pin it; shoot again to unpin.
-  - Switching mode puts back whatever was loaded.
-- **One pen:** the six pens are now one **Pen**. Stick left / right = colour (green, red, dark blue, black, grey, yellow); stick up / down = thickness. It remembers the last colour.
-- **Tool tray (Y / B > Tools > Tool tray):** spawn it anywhere. The tape, gun, pen and eraser lie in it. Reach into the tray and pull the trigger (or grip) to pick one up; it disappears from the tray while you hold it. Hold a tool over the tray and grip to put it back. Point at the tray from a distance to move it like any object.
-- **A1 whiteboard now floats:** no gravity. Grab it and leave it anywhere, at any angle.
+Numbering from now on: x.0.0 = major overhaul, 0.x.0 = new features, 0.0.x = bug fixes.
 
-From 0.50.1 (also in this release): thinner pen lines (default 2 mm), a tip dot on whiteboards where the pen will draw, and the A1 whiteboard.
+- **Gun shows its mode in writing:** CUT / COPY / DELETE / PIN in big letters above the gun, in the mode's colour, always facing you.
+- **Delete needs a real trigger pull:** pull the trigger all the way and hold it for 100 ms; then it fires with a hard kick. A normal or half pull does nothing. Cut, copy and pin stay instant.
+- **Pen controls swapped:** stick up / down = colour, left / right = thickness.
+- **Tool tray floats:** no gravity; it stays exactly where you let go, at any angle.
+- **New: Tool tray (follows you):** put it where you like next to you and it keeps that spot as you walk or turn. It ignores small moves (under 30 cm or 25°), then glides over in about a second. It holds still while your hand is in it.
+- **Tools menu tidied:** the loose tape, gun, pen and eraser are gone from it; they live in the two tool trays.
+- **Eraser rubs out measurements:** rub through any tape line or measurement and the whole measurement goes, label too. Undo brings it all back.
+- **New: Fish cleaning table (folding)** in Workshop: 1150 x 590, top at 860 mm, sink with tap.
+- **Fixed: stretcher cot legs** are now X legs across the width (head, middle, foot), like a real camp stretcher.
 
 ## Test on the headset
-1. Gun: stick up / down cycles orange, cyan, red, purple? Delete something, then Undo. Pin and unpin something.
-2. Pen: stick left / right changes colour, up / down changes thickness? Is the tip dot right where the line lands?
-3. Tool tray: spawn it, pick up each tool from it, put each one back with grip over the tray.
-4. A1 whiteboard: let go in mid-air. Does it stay put at whatever angle?
+1. Gun: does the word above it change with each mode? Delete: does a normal pull do nothing, and a full firm pull delete? Does it feel like a tiny bit harder, not laggy?
+2. Pen: up / down = colour, left / right = thickness?
+3. Both trays: does the static one stay put in mid-air? Walk around with the following one: smooth, no jitter? Does it wait while you reach in?
+4. Eraser: rub out a tape measurement. Undo it.
+5. Check the fish table and the stretcher cot look right.
 
-**Feedback I need:** pass or fail for each step, and whether reaching into the tray feels natural or needs a bigger or smaller reach (it's 15 cm now).
+**Feedback I need:** pass or fail for each, and whether the following tray feels too lazy or too eager.
