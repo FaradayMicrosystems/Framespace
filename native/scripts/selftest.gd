@@ -1513,7 +1513,7 @@ func run(m) -> void:
 	hc.latch_y = false
 	main.held_frame(hc)
 	hc.btn = {}
-	# Whiteboard: strokes within 10 cm of the face snap flat onto it.
+	# Whiteboard: strokes within 60 cm of the face snap flat onto it (v0.47).
 	var wb = main.make_shape("box", main.PALETTE[wbi].dims, Vector3(50, 0.95, 50), Quaternion.IDENTITY, "Whiteboard 01", main.PALETTE[wbi].outline)
 	check("Whiteboard: a white board face, flagged as a board", wb.outline.get("board", false) and wb.node.get_node_or_null("BoardFace") != null)
 	var bx0: Transform3D = wb.node.transform
@@ -1528,16 +1528,23 @@ func run(m) -> void:
 	for q in bst.pts:
 		if absf(q.x - (main.BOARD_T * 0.6 + 0.0015)) > 1e-4:
 			flat = false
-	check("Pen within 10 cm of the board: the stroke lies flat on its face", bst.board == wb and flat and bst.node.get_parent() == wb.node and bst.pts.size() >= 30, str(bst.pts[0]))
+	check("Pen within 60 cm of the board: the stroke lies flat on its face", bst.board == wb and flat and bst.node.get_parent() == wb.node and bst.pts.size() >= 30, str(bst.pts[0]))
 	wb.node.position += Vector3(1, 0, 0)
 	check("...and moves with the board", bst.node.global_position.distance_to(wb.node.global_position) < 1e-4)
 	wb.node.position -= Vector3(1, 0, 0)
-	hc.o = bx0 * Vector3(0.3, 0.3, 0.0) - hc.d * 0.1
+	hc.o = bx0 * Vector3(0.75, 0.3, 0.0) - hc.d * 0.1
 	main.pen_down(hc)
 	hc.o += Vector3(0.05, 0.05, 0)
 	main.pen_hold(hc)
 	main.pen_up(hc)
-	check("Pen 30 cm from the board: stays in the air", main.strokes[-1].board == null)
+	check("Pen 75 cm from the board: stays in the air", main.strokes[-1].board == null)
+	main.undo()
+	hc.o = bx0 * Vector3(0.5, 0.3, 0.0) - hc.d * 0.1
+	main.pen_down(hc)
+	hc.o += Vector3(0.0, 0.05, 0.02)
+	main.pen_hold(hc)
+	main.pen_up(hc)
+	check("v0.47: pen 50 cm from the board still snaps onto it", main.strokes[-1].board == wb)
 	main.undo()
 	# Air stroke for the eraser.
 	hc.o = Vector3(60, 1.2, 60)
