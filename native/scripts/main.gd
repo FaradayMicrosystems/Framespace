@@ -9,7 +9,7 @@ extends Node3D
 const UIPanel := preload("res://scripts/ui_panel.gd")
 const SceneAnchorScene := preload("res://scene_anchor.tscn")
 
-const BUILD := "0.47"
+const BUILD := "0.48"
 const MIN_SIZE := 0.01        # 1 cm smallest dimension
 const SNAP_POINT := 0.025     # tape points snap to corners/points within 2.5 cm
 const CLIP_MAX := 5
@@ -2211,7 +2211,7 @@ func open_tray(c: Ctrl) -> void:
 func _build_tray() -> void:
 	var n := tray_count()
 	var its := custom_items() if tray_page == "custom" else tray_items()
-	var rng := ("%d–%d of %d  ·  stick up/down scrolls" % [tray_scroll * TRAY_COLS + 1, tray_scroll * TRAY_COLS + its.size(), n]) if n > 0 else ""
+	var rng := ("%d–%d of %d  ·  stick up/down scrolls" % [tray_scroll * TRAY_COLS + 1, tray_scroll * TRAY_COLS + its.size(), n]) if n > TRAY_COLS * TRAY_ROWS and not tray_full() else ""
 	if tray_page == "custom":
 		var t := "CUSTOM  ·  " + ("DELETE: tap one to delete it" if custom_remove else ("RENAME: tap one to rename it" if custom_rename else "tap one to place it"))
 		if custom_objs.is_empty():
@@ -2223,7 +2223,7 @@ func _build_tray() -> void:
 			hint = "  ·  pick a tool, it makes objects"
 		elif tray_cat == TOOLS_CAT:
 			hint = "  ·  trigger one: it goes in that hand. Stick click puts it away"
-		tray.build(tray_cat.to_upper() + hint, [[rng, Color(0.6, 0.65, 0.7)]], its, TRAY_COLS, 0.085)
+		tray.build(tray_cat.to_upper() + hint, [[rng, Color(0.6, 0.65, 0.7)]] if rng != "" else [], its, TRAY_COLS, 0.085)
 	tray_side.build("TOOLS  ·  CUSTOM  ·  OBJECTS", [], side_items(), 2, 0.09)
 
 
@@ -2239,8 +2239,16 @@ func side_items() -> Array:
 	return out
 
 
+## v0.48: the Tools tab shows everything, 4 wide, no scrolling.
+func tray_full() -> bool:
+	return tray_page != "custom" and tray_cat == TOOLS_CAT
+
+
 ## Indices shown in the 4 x 4 window at the current scroll row.
 func _tray_window(n: int) -> Array:
+	if tray_full():
+		tray_scroll = 0
+		return range(n)
 	var rows := ceili(float(n) / TRAY_COLS)
 	tray_scroll = clampi(tray_scroll, 0, maxi(0, rows - TRAY_ROWS))
 	var a := tray_scroll * TRAY_COLS
