@@ -1,7 +1,7 @@
 extends Node
 ## v0.53a Tool chest: the menus become a piece of furniture.
-## A 2 m x 600 mm wireframe cart with six labelled drawers. Click a handle to open / close a drawer, or grip the
-## handle and pull it in and out. Open drawers hold tiny wireframe minis: tap one to drop a full-size copy beside
+## A 2 m x 600 mm wireframe cart with six labelled drawers. Grip a handle and pull it out / push it in (0.53.1: no
+## click-to-open; you open and close them by hand). Open drawers hold tiny wireframe minis: tap one to drop a full-size copy beside
 ## the chest (tap again to stack another on top), or grab it and pull to take it straight into your hand.
 ## The Tools drawer holds the held tools and the pointer modes. Grip the rails (or anywhere on the frame) to slide
 ## the chest around; stick left / right while sliding turns it. Y / B calls it over to you.
@@ -307,7 +307,7 @@ func place_in_front(dist := 1.2) -> void:
 
 func summon() -> void:
 	place_in_front(0.55)
-	m.set_status("Tool chest: here. Click a handle to open a drawer.")
+	m.set_status("Tool chest: here. Grip a handle and pull to open a drawer.")
 
 
 func data() -> Dictionary:
@@ -614,11 +614,6 @@ func trigger_down(c) -> bool:
 		if over_tools(c):
 			_put_back(c)
 			return true
-		var hh := find_handle(c, true)
-		if hh >= 0:
-			open_drawer(hh, drawers[hh].goal < PULL * 0.5)
-			m.haptic(c, 0.3, 0.02)
-			return true
 		return false
 	if not hit.is_empty():
 		var it2: Dictionary = drawers[hit.d].items[hit.i]
@@ -634,12 +629,9 @@ func trigger_down(c) -> bool:
 				c.set_meta("chest_press", {"d": hit.d, "i": hit.i, "t0": Time.get_ticks_msec() / 1000.0, "p0": c.o})
 				m.haptic(c, 0.25, 0.02)
 		return true
-	var h := find_handle(c)
-	if h >= 0:
-		var want: bool = drawers[h].goal < PULL * 0.5
-		open_drawer(h, want)
-		m.haptic(c, 0.35, 0.025)
-		m.set_status(("%s drawer open. Tap a mini for one beside the chest (tap again to stack), or grab it and pull to take it in your hand." % LAYOUT[h].label.capitalize()) if want else "Drawer closed.")
+	# 0.53.1: no click-to-open. Drawers only move when you grip a handle and physically pull / push them.
+	if find_handle(c, true) >= 0:
+		m.set_status("Grip the handle and pull to open the drawer.")
 		return true
 	return false
 

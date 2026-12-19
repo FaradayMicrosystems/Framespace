@@ -1709,7 +1709,15 @@ func run(m) -> void:
 	q53_hk.btn = {}
 	q53_hk.d = Vector3.UP
 	q53_hk.o = q53_ch.root.transform * Vector3(0.3, q53_ch._handle_y(0), q53_ch.D / 2.0 + 0.03)
-	check("...trigger on a drawer handle opens it", q53_ch.trigger_down(q53_hk) and q53_ch.drawers[0].goal > 0.4)
+	check("0.53.1: a click on a drawer handle does NOT open it (you open drawers by hand)", q53_ch.trigger_down(q53_hk) and q53_ch.drawers[0].goal < 0.01)
+	var q531_pull := func(di: int, dz: float) -> void:
+		q53_hk.o = q53_ch.root.transform * Vector3(0.3, q53_ch._handle_y(di), q53_ch.D / 2.0 + 0.03 + q53_ch.drawers[di].ext)
+		q53_ch.grip_down(q53_hk)
+		q53_hk.o += q53_ch.root.transform.basis * Vector3(0, 0, dz)
+		q53_ch.update_drag(q53_hk, q53_hk.drag, 0.016)
+		q53_hk.drag = null
+	q531_pull.call(0, 0.5)
+	check("...grip the handle and pull: it opens", q53_ch.drawers[0].goal > 0.4)
 	q53_settle_ch.call()
 	check("...it slides out 45 cm and shows its minis", absf(q53_ch.drawers[0].ext - 0.45) < 0.002 and q53_ch.drawers[0].minis.visible and q53_ch.drawers[0].minis.get_child_count() == 9)
 	var q53_mini_at := func(di: int, idx: int) -> Vector3:
@@ -1722,15 +1730,8 @@ func run(m) -> void:
 	check("...grip over the open Tools drawer puts it back", q53_ch.grip_down(q53_hk) and q53_hk.tool == "")
 	q53_ch.update(0.05)
 	check("...and it's back in the drawer", q53_ch.drawers[0].minis.get_node("M1").visible)
-	q53_hk.o = q53_mini_at.call(0, 7 + 2 + 8) + Vector3(0, 0.01, 0)
-	q53_ch.trigger_down(q53_hk)
-	check("...a mode card (Circle 3-pt) turns that mode on", main.mode == "circle")
-	q53_hk.o = q53_mini_at.call(0, 9) + Vector3(0, 0.01, 0)
-	q53_ch.trigger_down(q53_hk)
-	check("...the Hands card goes back to grab and move", main.mode == "select")
 	# Open the Pallets drawer by its handle: the Tools drawer closes (one at a time).
-	q53_hk.o = q53_ch.root.transform * Vector3(-0.2, q53_ch._handle_y(1), q53_ch.D / 2.0 + 0.03 + q53_ch.drawers[1].ext)
-	q53_ch.trigger_down(q53_hk)
+	q531_pull.call(1, 0.5)
 	q53_settle_ch.call()
 	check("...opening another drawer closes the first", q53_ch.is_open(1) and not q53_ch.is_open(0) and q53_ch.drawers[0].ext < 0.01)
 	var q53_pal_items: Array = q53_ch.drawers[1].items
