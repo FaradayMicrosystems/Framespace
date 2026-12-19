@@ -245,3 +245,6 @@ A rough, conventional estimate for the same scope by one experienced WebXR devel
 
 ## v0.46 (2026-12-19)
 - 18:38 (Brisbane) go, by voice: 5 fixes. Structures get real floors, and the floor follows the room in Player move. Pin / Unpin targets what you point at, not the structure you're inside. Player move sticks swapped (left = walk + turn, right = up/down + sideways). Box draw in the Tools menu, plus hold-and-release picking on the Tools menu only (X / A back to click-only). ETA given: 35 min. AI: took the list by voice, wrote the code and 13 new self-tests (442/442), and released it.
+
+## v0.47 (2026-12-19)
+- 20:25 (Brisbane): whiteboard pens snap from 60 cm (was 10 cm). AI: changed the setting and updated the self-test (443/443), then released.

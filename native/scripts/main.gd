@@ -9,7 +9,7 @@ extends Node3D
 const UIPanel := preload("res://scripts/ui_panel.gd")
 const SceneAnchorScene := preload("res://scene_anchor.tscn")
 
-const BUILD := "0.46"
+const BUILD := "0.47"
 const MIN_SIZE := 0.01        # 1 cm smallest dimension
 const SNAP_POINT := 0.025     # tape points snap to corners/points within 2.5 cm
 const CLIP_MAX := 5
@@ -5729,7 +5729,7 @@ const PEN_ORDER := ["green", "red", "lightblue", "white", "grey"]
 const HELD_TIP := 0.10          # pens, eraser and the tape hook work 10 cm in front of the controller
 const PEN_STEP := 0.004         # a stroke point every 4 mm
 const PEN_WIDTHS := [0.003, 0.005, 0.008, 0.012, 0.016, 0.022, 0.03]
-const BOARD_SNAP := 0.10        # pen within 10 cm of a whiteboard face: the stroke goes flat onto the board
+const BOARD_SNAP := 0.60        # v0.47: pen within 60 cm of a whiteboard face: the stroke goes flat onto the board
 const ERASER_R := 0.03
 const TAPE_REACH := 0.13        # the hook catches a real surface the pointer hits within 13 cm
 # Whiteboard writing area, as fractions of the object's box (must match the Whiteboard row in objects.csv).
