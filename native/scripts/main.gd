@@ -9,7 +9,7 @@ extends Node3D
 const UIPanel := preload("res://scripts/ui_panel.gd")
 const SceneAnchorScene := preload("res://scene_anchor.tscn")
 
-const BUILD := "0.50"
+const BUILD := "0.53a"
 const MIN_SIZE := 0.01        # 1 cm smallest dimension
 const SNAP_POINT := 0.025     # tape points snap to corners/points within 2.5 cm
 const CLIP_MAX := 5
@@ -302,6 +302,7 @@ const MENU_TOOLS := [
 	"resetpos", "showhidden",
 ]
 const MENU_SETTINGS := [
+	"jackin", "undo", "redo", "grid", "snapangle", "resetpos", "showhidden",   # v0.53a: from the old Tools / clipboard menus
 	"units", "roomvis", "scan",
 	"save", "rooms", "share", "export", "clear",
 	"turnl5", "turnl1", "turnr1", "turnr5",
@@ -332,6 +333,8 @@ const ACC_REFS := [
 const FIT_MARGIN := 0.02        # overlaps under 2 cm (scan noise, flush contact) don't count as "doesn't fit"
 const FIT_EVERY := 0.2          # seconds between fit checks
 const C_RED := Color("ff4d4d")
+const C_ETHERNET := Color("2f7bff")  # v0.53a: Ethernet runs are blue
+const ETH_TIP := 0.02                # v0.53a: the Ethernet plug tip, 2 cm past the controller
 const MEASURE_TOOLS := ["tape", "circle", "rect", "height", "angle", "path", "area", "volume", "acctest", "cable"]
 const EDIT_TOOLS := ["scale", "cut", "copy", "paste", "duplicate", "delete", "reset", "drop", "pin"]
 const MODE_NAMES := {"select": "Rotate/Move", "edit": "Edit", "playermove": "Player move",
@@ -480,6 +483,9 @@ var menu_hold: Ctrl = null     # v0.46: hand still holding the stick click that 
 var menu_dirty := true
 var selftest := false
 var share                      # scripts/share.gd: Share to phone
+var chest                      # scripts/chest.gd: v0.53a tool chest (drawers instead of menus)
+var jacked := false            # v0.53a Jack in: black background behind the wireframes (no passthrough)
+var world_env: Environment
 
 var occlusion := true          # wireframes hide the lines behind other objects
 var floor_offset := 0.0        # v0.41 Fix floor: height shift of the XR origin so the real floor sits at y = 0
@@ -513,6 +519,7 @@ var unit_fill := {}
 var mat_dot: StandardMaterial3D
 var mat_measure: StandardMaterial3D
 var mat_cable: StandardMaterial3D
+var mat_ethernet: StandardMaterial3D
 var mat_cable_red: StandardMaterial3D
 var mat_cable_black: StandardMaterial3D
 var mat_plug: StandardMaterial3D
@@ -529,6 +536,9 @@ func _ready() -> void:
 	load_custom()
 	_build_assets()
 	_build_world()
+	chest = load("res://scripts/chest.gd").new()     # v0.53a: the tool chest replaces the menus
+	add_child(chest)
+	chest.setup(self)
 	_init_xr()
 	load_settings()
 	load_accuracy()
@@ -560,6 +570,21 @@ func _init_xr() -> void:
 			xr_interface.pose_recentered.connect(_on_recentered)
 	else:
 		print("Framespace: OpenXR not running (desktop/CI mode).")
+
+
+## v0.53a Jack in: the real room goes black behind the wireframes (occlusion still on), so the layout is easy
+## to see. "To the real" brings the passthrough back.
+func set_jack(on: bool) -> void:
+	jacked = on
+	if world_env != null:
+		world_env.background_color = Color(0, 0, 0, 1) if on else Color(0, 0, 0, 0)
+	if xr_active:
+		get_viewport().transparent_bg = not on
+		var want := XRInterface.XR_ENV_BLEND_MODE_OPAQUE if on else XRInterface.XR_ENV_BLEND_MODE_ALPHA_BLEND
+		if xr_interface.get_supported_environment_blend_modes().has(want):
+			xr_interface.environment_blend_mode = want
+	set_status("Jacked in. Just you and the lines. Settings > To the real brings the room back." if on else "Back to the real.")
+	menu_dirty = true
 
 
 func _on_session_begun() -> void:
@@ -661,6 +686,7 @@ func _build_assets() -> void:
 	mat_dot.render_priority = 5
 	mat_measure = _unlit(C_YELLOW, true)
 	mat_cable = _unlit(Color("ff8c1a"), true)
+	mat_ethernet = _unlit(C_ETHERNET, true)
 	mat_cable_red = _unlit(Color("e02020"))
 	mat_cable_black = _unlit(Color("2a2a2a"))   # dark grey so it shows over passthrough
 	mat_plug = _unlit(Color("9aa0a6"))
@@ -677,6 +703,7 @@ func _build_world() -> void:
 	env.background_color = Color(0, 0, 0, 0)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color.WHITE
+	world_env = env
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -1315,7 +1342,7 @@ func measure_lines(m: Measure) -> Array:
 			return ["%s  %.1f°" % [m.name, angle_deg(m.points[0], m.points[1], m.points[2])], "at the middle point"]
 		"path":
 			return ["%s  %s" % [m.name, L(path_len(m.points))], "%d segments" % (m.points.size() - 1)]
-		"cable":
+		"cable", "ethernet":
 			var ln := path_len(m.points)
 			return ["%s  %s" % [m.name, L(ln)], "%s → %s" % [_end_name(m.points[0]), _end_name(m.points[-1])], "order %s (+10%% slack)" % L(ln * 1.1)]
 		"area":
@@ -1454,19 +1481,26 @@ func create_measure(type: String, points: Array, mname := "") -> Measure:
 		li.material_override = mat_cable
 		li.visible = false              # v0.41: the run is drawn as a real twin cable instead
 		cable_parts = cable_meshes(m.points)
+	if type == "ethernet":
+		li.material_override = mat_ethernet
 	if mname == "":
 		counters.m += 1
-		mname = ("Cable %d" if type == "cable" else "M%d") % counters.m
+		mname = ("Cable %d" if type == "cable" else ("Ethernet %d" if type == "ethernet" else "M%d")) % counters.m
 	m.name = mname
 	m.node = Node3D.new()
 	for p in m.points:
-		m.node.add_child(_dot(p))
+		if type == "ethernet" and m.points.size() > 2 and p != m.points[0] and p != m.points[-1]:
+			continue                       # traced runs: dots only at the ends
+		var dn := _dot(p)
+		if type == "ethernet":
+			dn.material_override = mat_ethernet
+		m.node.add_child(dn)
 	if type == "circle":
 		m.node.add_child(_dot(m.center))
 	m.node.add_child(li)
 	for cp in cable_parts:
 		m.node.add_child(cp)
-	var lbl := make_label(C_YELLOW)
+	var lbl := make_label(C_ETHERNET if type == "ethernet" else C_YELLOW)
 	lbl.position = label_pos + Vector3(0, 0.05, 0)
 	set_label(lbl, measure_lines(m))
 	lbl.name = "Label"
@@ -1568,6 +1602,8 @@ const WALL_END_SNAP := 0.15   # Wall / Ceiling draw / Trace points snap onto wal
 ## Wall draw (not closing / not on a wall end): the new wall snaps to the nearest 45° (so 90° corners are exact).
 func floor_point(c: Ctrl) -> Vector3:
 	var p: Vector3 = c.o + c.d * CURSOR_BOXDRAW
+	if c.tool in ["square", "anderson"]:
+		p = aim_floor(c)                 # v0.53a: aimed like a gun, the point lands on the floor where you point
 	if mode != "trace":            # Trace follows the real object exactly (and freehand), no grid
 		p.x = snap_grid(p.x)
 		p.z = snap_grid(p.z)
@@ -1744,7 +1780,7 @@ func undo() -> void:
 	var before := room_state()
 	fn.call()
 	redo_stack.append(before)
-	set_status("Undone. X / A > Redo puts it back.")
+	set_status("Undone. Hold X / A to redo.")
 	persist()
 
 
@@ -2011,6 +2047,8 @@ func button_text(id: String) -> String:
 		"drop": return "Drop"
 		"delete": return "Delete"
 		"undo": return "Undo"
+		"redo": return "Redo"
+		"jackin": return "To the real" if jacked else "Jack in"
 		"grid": return ("Grid: %d cm" % roundi(grid * 100)) if grid > 0 else "Grid: off"
 		"snapangle": return ("Snap angle: %d°" % roundi(snap_angle)) if snap_angle > 0 else "Snap angle: off"
 		"roomvis": return "Room lines: on" if room_visible else "Room lines: off"
@@ -2078,6 +2116,8 @@ func menu_items() -> Array:
 			col = Color("ff6b6b")
 		elif id.begins_with("turn") or id == "placehere" or id == "resetpos":
 			col = Color(0.6, 0.8, 1.0)
+		elif id == "jackin":
+			col = C_CYAN
 		out.append({"id": id, "label": button_text(id), "active": id == mode or (id == "showhidden" and show_hidden), "enabled": button_enabled(id), "color": col})
 	return out
 
@@ -2494,7 +2534,7 @@ func on_button(id: String, c: Ctrl = null) -> void:
 			show_hidden = not show_hidden
 			for sh: Shape in shapes:
 				apply_hidden(sh)
-			set_status(("Show hidden on: %d hidden objects drawn faint. Select one, X / A > Unhide." if show_hidden else "Show hidden off: %d hidden objects are invisible (still solid).") % hidden_count())
+			set_status(("Show hidden on: %d hidden objects drawn faint. Shoot one with the gun in HIDE mode to unhide it." if show_hidden else "Show hidden off: %d hidden objects are invisible (still solid).") % hidden_count())
 		"fitcheck":
 			set_fit_check(not fit_check)
 			set_status("Fit check on: objects that hit walls, furniture or each other turn red." if fit_check else "Fit check off.")
@@ -2529,6 +2569,8 @@ func on_button(id: String, c: Ctrl = null) -> void:
 			set_status("Units: %s." % units)
 			persist()
 		"undo": undo()
+		"redo": redo()
+		"jackin": set_jack(not jacked)
 		"roomvis":
 			room_visible = not room_visible
 			if scene_mgr:
@@ -3128,18 +3170,14 @@ func process_input(c: Ctrl, b: Dictionary) -> void:
 	var dt := clampf(now - c.last_t, 0.0, 0.1) if c.last_t >= 0.0 else 0.0
 	c.last_t = now
 
-	# Stick click: Tools menu on that hand (both sticks together: fixed in front of you).
+	# v0.53a: no Tools menu. Stick click = back to bare hands: puts the held tool away, or ends a pointer mode.
 	if down.call("stick") and c.tool != "":
 		unequip(c)                  # v0.44: stick click puts the held tool away
 	elif down.call("stick") and c.drag == null:
-		var other: Ctrl = ctrls[0] if c == ctrls[1] else ctrls[1]
-		if menu.is_open and menu_kind == "tools" and menu_attach == other and now - other.stick_down_at < 0.4:
-			open_menu(c, true)
-		elif menu.is_open and menu_kind == "tools":
-			close_menu()
-		else:
-			open_menu(c)
-			menu_hold = c
+		if mode != "select":
+			set_tool("select", false)
+			set_status("Hands: grab and move. Trigger picks up, grip slides.")
+			haptic(c, 0.3, 0.02)
 		c.stick_down_at = now
 	# v0.46: Tools menu only. Hold the stick click, point at a tool, let go: that tool is picked.
 	# A quick click leaves the menu open as before. Let go over nothing: it just closes.
@@ -3190,6 +3228,8 @@ func process_input(c: Ctrl, b: Dictionary) -> void:
 		var tp2 := cursor_point(c, b.get("grip", false))
 		if pending.size() == 1 and now - c.stroke_t0 > 0.3 and tp2.distance_to(t0p) > 0.03:
 			add_pending_point(tp2)        # held and dragged: let go = the other end
+	if up.call("trigger"):
+		chest.trigger_up(c)
 	if up.call("trigger") and c.tool != "":
 		held_trigger_up(c)
 	if up.call("trigger"):
@@ -3215,53 +3255,24 @@ func process_input(c: Ctrl, b: Dictionary) -> void:
 		c.latch_x = true
 
 
+## v0.53a: no pop-up menus. X / A: tap = Undo, hold (0.6 s) = Redo. Y / B: calls the tool chest over to you.
+const REDO_HOLD := 0.6
+
 func face_button(c: Ctrl, k: String, is_down: bool, is_up: bool, now: float) -> void:
-	var pnl: Node3D = ctx if k == "low" else tray
-	var owner = ctx_attach if k == "low" else tray_attach
 	if is_down:
-		c.face_press[k] = -1.0
-		if pnl.is_open and owner == c:
-			if k == "low":
-				close_tools()
-			else:
-				close_tray()
-		elif c.drag == null:
-			if k == "low":
-				open_tools(c)
-				ctx_hold = c
-			else:
-				open_tray(c)
-				tray_hold = c
-			c.face_press[k] = now
+		c.face_press[k] = now
+		if k == "high" and c.drag == null:
+			chest.summon()
+			haptic(c, 0.4, 0.03)
 	if is_up and float(c.face_press.get(k, -1.0)) >= 0.0:
 		var held: float = now - float(c.face_press[k])
 		c.face_press[k] = -1.0
-		if held < HOLD_SEC or not pnl.is_open or k == "low":
-			# Tap (and, v0.46, holding X / A too): it stays open as a palette. Only the Tools menu picks on release.
-			if k == "low":
-				ctx_hold = null
-			else:
-				tray_hold = null
-				tray_follow = true
-				layout_tray()
-			return
-		if k == "high":
-			return       # Y / B held and let go: the menu stays up; trigger-grab an item to pick it (that closes it)
-		var on_pnl: bool = c.ui != null and (c.ui.panel == pnl or (k == "high" and c.ui.panel == tray_side))
-		var id: String = c.ui.id if on_pnl else ""
-		var it = c.ui.panel.item(id) if id != "" else null
-		if it != null and it.get("enabled", true):
-			haptic(c, 0.4, 0.03)
-			if k == "low":
-				run_tool(id)
-			elif id.begins_with("side:"):
-				run_side(c, id)
-			else:
-				grab_from_tray(c, id, "trigger")
 		if k == "low":
-			close_tools()
-		else:
-			close_tray()
+			if held >= REDO_HOLD:
+				redo()
+			else:
+				undo()
+			haptic(c, 0.3, 0.02)
 
 
 func on_trigger_down(c: Ctrl, b: Dictionary) -> void:
@@ -3294,6 +3305,8 @@ func on_trigger_down(c: Ctrl, b: Dictionary) -> void:
 				haptic(c, 0.4, 0.03)
 				run_tool(id)
 		return
+	if c.drag == null and chest.trigger_down(c):
+		return                      # v0.53a: drawer handles, minis and the Tools drawer
 	if c.tool != "" and c.drag == null:
 		held_trigger_down(c)        # v0.44: the tool in that hand
 		return
@@ -3454,6 +3467,8 @@ func on_grip_down(c: Ctrl, b: Dictionary) -> void:
 	if c.ui != null and c.ui.panel == tray:
 		grab_from_tray(c, c.ui.id, "grip")
 		return
+	if c.ui == null and c.drag == null and chest.grip_down(c):
+		return                      # v0.53a: pull a drawer, slide the chest, or put a tool back
 	if c.ui == null and c.drag == null:
 		if c.tool != "" and tray_under_hand(c) != null:
 			var was := held_name(c.tool)
@@ -4624,7 +4639,7 @@ func update_make_preview() -> void:
 	for c in ctrls:
 		var off := CURSOR_BOXDRAW if mode in ["boxdraw", "walldraw", "ceildraw", "trace"] else (CURSOR_MEASURE if mode in ["tape", "area", "volume"] else 0.0)
 		c.tip.position = Vector3(0, 0, -off)
-		c.tip.visible = (mode in TIP_MODES or off > 0.0) and c.node.get_is_active()
+		c.tip.visible = (mode in TIP_MODES or off > 0.0) and c.node.get_is_active() and (not tool_in_hand("square") or c.tool == "square")
 		if mode in FLOOR_DRAW and c.node.is_inside_tree():
 			# v0.49: Box draw / Trace / Wall / Ceiling draw: the dot sits on the floor where the point really goes.
 			c.tip.global_position = content.to_global(floor_point(c))
@@ -5010,9 +5025,11 @@ func _process(delta: float) -> void:
 	var space := get_world_3d().direct_space_state
 	update_tray_slots()
 	update_follow_trays(delta)
+	chest.update(delta)
 	for c in ctrls:
 		update_pointer(c, space)
 		process_input(c, read_buttons(c))
+		chest.frame(c, delta)
 		if c.tool != "":
 			held_frame(c)
 		update_pen_dot(c)
@@ -5024,6 +5041,7 @@ func _process(delta: float) -> void:
 				"handle": update_handle(c, dr)
 				"edit": update_edit(c, dr)
 				"two": update_two_hand(c, dr)
+				"drawer", "chest": chest.update_drag(c, dr, delta)
 	update_hovers()
 	update_edit_hover()
 	update_make_preview()
@@ -5457,6 +5475,7 @@ func new_room() -> void:
 	# The room's origin is the spot you're standing on, facing the way you look. The grid lines up with it.
 	content.transform = stand_frame()
 	room_turn = 0.0
+	chest.place_in_front()
 	save_room_now()
 	set_status("New room: %s, starting where you stand. Everything you add is saved to it." % room.name)
 
@@ -5544,7 +5563,7 @@ func room_data() -> Dictionary:
 				base.merge({"height_m": m.points[0].y})
 			"angle":
 				base.merge({"angle_deg": angle_deg(m.points[0], m.points[1], m.points[2])})
-			"path", "cable":
+			"path", "cable", "ethernet":
 				base.merge({"distance_m": path_len(m.points)})
 				if m.type == "cable":
 					base.merge({"from": _end_name(m.points[0]), "to": _end_name(m.points[-1])})
@@ -5558,7 +5577,7 @@ func room_data() -> Dictionary:
 	return {"app": "Framespace", "build": BUILD, "id": room.get("id", ""), "name": room.get("name", ""),
 		"created": room.get("created", ""), "updated": _now_iso(),
 		"units": units, "grid": grid, "snap_angle": snap_angle, "counters": counters, "clipboard": _clip_data(),
-		"shapes": ss, "measurements": ms, "drawings": strokes_data(), "room": surf}
+		"shapes": ss, "measurements": ms, "drawings": strokes_data(), "room": surf, "chest": chest.data()}
 
 
 func _clip_data() -> Array:
@@ -5628,6 +5647,7 @@ func load_room(id: String) -> void:
 	content.transform = stand_frame()
 	room_turn = 0.0
 	content.visible = true
+	chest.load_data(d.get("chest"))
 	save_settings()
 	set_status("Loaded %s (%d shapes, %d measurements) where you stand. On your usual spot? Face your usual way and recenter." % [room.name, shapes.size(), measures.size()])
 
@@ -5800,16 +5820,20 @@ const BOARD_Y := [725.0 / 1900.0 - 0.5, 1875.0 / 1900.0 - 0.5]
 const BOARD_Z := [75.0 / 1900.0 - 0.5, 1825.0 / 1900.0 - 0.5]
 const HELD_HINTS := {
 	"tape": "Tape measure: the hook is 10 cm out and catches corners, edges and surfaces. Trigger hooks it, pull the tape out, trigger again (or let go after a pull) pins the measurement. Grip retracts. Stick click puts it away.",
-	"gun": "Gun: stick up / down changes mode: CUT (orange), COPY (cyan), DELETE (red), PIN (purple). Cut: shoot an object in, shoot again where it goes, grip puts it back. Copy: load once, every trigger fires a copy, grip empties. Delete: pull the trigger all the way to delete (Undo brings it back). Pin: shoot to pin or unpin. Stick click puts the gun away.",
+	"gun": "Gun: stick up / down changes mode: CUT, COPY, DELETE, PIN, RENAME, SAVE, HIDE (the mode is written on it). Cut: shoot an object in, shoot again where it goes, grip puts it back. Copy: load once, every trigger fires a copy. Delete: full trigger pull. Rename: one shot, then you're back to bare hands. Save: into the Custom drawer. Stick click puts the gun away.",
+	"square": "Carpenter's square (box draw): aim at the floor and trigger each corner (or hold trigger and trace). Click the first corner to close, lift the controller for the height and click. Grip = undo the last corner. Stick click puts it away.",
+	"ethernet": "Cable draw (free): the plug tip, 2 cm past the controller, draws in the air. Trigger drops a point, hold trigger and move to trace. Tap the last point again or grip to finish the run. Stick click puts it away.",
+	"anderson": "Cable draw (power): aim at the floor and trigger each point; it locks to the floor. Tap the last point again or grip to finish the run. Stick click puts it away.",
 	"eraser": "Eraser: hold trigger and rub through drawings or measurements (3 cm around the tip). Undo brings them back. Stick click puts it away.",
 }
 var strokes: Array = []         # [{color, w, pts, board: Shape or null, node}] pts are content-local (board-local on a board)
 var pen_w := 0.002
 var pen_color := "green"        # v0.51: one pen; stick left / right changes colour
-const GUN_MODES := ["cut", "copy", "delete", "pin"]
+const GUN_MODES := ["cut", "copy", "delete", "pin", "rename", "save", "hide"]   # v0.53a: + rename, save, hide
 const DELETE_PULL := 0.95       # v0.52: Delete needs the trigger pulled all the way...
 const DELETE_HOLD := 0.10       # ...and held there 100 ms
-const GUN_COLORS := {"cut": Color("ff9f43"), "copy": Color("4dd9ff"), "delete": Color("ff2d2d"), "pin": Color("b388ff")}
+const GUN_COLORS := {"cut": Color("ff9f43"), "copy": Color("4dd9ff"), "delete": Color("ff2d2d"), "pin": Color("b388ff"),
+	"rename": Color("7cff6b"), "save": Color("ffe14d"), "hide": Color("9aa0a6")}
 
 
 func held_items() -> Array:
@@ -5878,6 +5902,8 @@ func equip(c: Ctrl, t: String) -> void:
 	c.node.add_child(c.tool_mesh)
 	if t == "gun":
 		gun_label(c)
+	if t == "square":
+		set_tool("trace", false)            # v0.53a: box draw = corners on the floor, close, lift for height
 	if t.begins_with("pen:"):
 		set_status("Pen (%s): hold trigger to draw. Within 60 cm of a whiteboard it goes flat onto the board, and a dot shows where the tip will draw. Stick up/down = colour, left/right = thickness (%s mm). Stick click puts it away." % [PEN_NAMES[t.substr(4)], _mm(pen_w)])
 	else:
@@ -5895,6 +5921,11 @@ func unequip(c: Ctrl, announce := true) -> void:
 		pen_up(c)
 	if c.tool_state.get("erasing", false):
 		eraser_up(c)
+	if was == "square" and mode == "trace":
+		set_tool("select", false)
+	for dn in c.tool_state.get("dots", []):
+		if is_instance_valid(dn):
+			dn.queue_free()
 	c.tool = ""
 	c.tool_state = {}
 	c.load = null
@@ -5913,13 +5944,15 @@ func unequip(c: Ctrl, announce := true) -> void:
 func held_name(t: String) -> String:
 	if t.begins_with("pen:"):
 		return PEN_NAMES.get(t.substr(4), "") + " pen"
-	return {"tape": "tape measure", "gun": "gun", "eraser": "eraser"}.get(t, t)
+	return {"tape": "tape measure", "gun": "gun", "eraser": "eraser", "square": "carpenter's square",
+		"ethernet": "Ethernet cable", "anderson": "Anderson cable"}.get(t, t)
 
 
 func held_color(t: String) -> Color:
 	if t.begins_with("pen:"):
 		return PEN_COLORS.get(t.substr(4), Color.WHITE)
-	return {"tape": C_YELLOW, "gun": GUN_COLORS.cut, "eraser": Color("ffb3e6")}.get(t, Color.WHITE)
+	return {"tape": C_YELLOW, "gun": GUN_COLORS.cut, "eraser": Color("ffb3e6"), "square": Color("ffb020"),
+		"ethernet": C_ETHERNET, "anderson": Color("ff4d4d")}.get(t, Color.WHITE)
 
 
 ## Wireframe of the tool, in controller space (-Z forward, Y up).
@@ -5949,6 +5982,31 @@ func _held_mesh(t: String) -> ArrayMesh:
 		v.append_array([Vector3(0, -0.03, -0.065), Vector3(0, -0.03, -HELD_TIP)])           # blade stub
 		v.append_array([Vector3(-0.01, -0.03, -HELD_TIP), Vector3(0.01, -0.03, -HELD_TIP)])  # hook
 		v.append_array([Vector3(0, -0.03, -HELD_TIP), Vector3(0, 0.0, -HELD_TIP)])
+	elif t == "square":
+		# v0.53a carpenter's square: an L, the long blade pointing forward, the stock down into your hand.
+		box.call(Vector3(0, 0, -0.07), Vector3(0.003, 0.012, 0.085))          # blade
+		box.call(Vector3(0, -0.05, 0.003), Vector3(0.005, 0.05, 0.012))       # stock
+		for k in range(1, 8):
+			var z := 0.01 - k * 0.02
+			v.append_array([Vector3(0.004, 0.012, z), Vector3(0.004, 0.012 - (0.008 if k % 5 == 0 else 0.005), z)])
+	elif t == "ethernet":
+		# v0.53a: a comically short bit of Ethernet cable, the RJ45 plug's tip 2 cm past the controller.
+		box.call(Vector3(0, 0, -ETH_TIP + 0.011), Vector3(0.007, 0.0045, 0.011))   # plug body
+		v.append_array([Vector3(-0.003, 0.0045, -ETH_TIP + 0.022), Vector3(-0.003, 0.009, -ETH_TIP + 0.012)])   # the latch clip
+		var prev := Vector3(0, 0, -ETH_TIP + 0.022)
+		for k in range(1, 15):
+			var f := k / 14.0
+			var q := Vector3(sin(f * TAU * 1.5) * 0.025, -f * f * 0.09, -ETH_TIP + 0.022 + f * 0.11)   # flops back over your hand
+			v.append_array([prev, q])
+			prev = q
+	elif t == "anderson":
+		# v0.53a: an Anderson plug (SB50 shape) with its red / black lead running back.
+		box.call(Vector3(0, 0, -0.05), Vector3(0.014, 0.011, 0.03))
+		for sx in [-0.006, 0.006]:
+			v.append_array([Vector3(sx, -0.004, -0.08), Vector3(sx, 0.004, -0.08)])
+			v.append_array([Vector3(sx, 0, -0.02), Vector3(sx, -0.03, 0.06)])
+		v.append_array([Vector3(-0.009, 0.011, -0.06), Vector3(-0.009, 0.018, -0.06), Vector3(-0.009, 0.018, -0.06), Vector3(0.009, 0.018, -0.06),
+			Vector3(0.009, 0.018, -0.06), Vector3(0.009, 0.011, -0.06)])
 	else:  # guns
 		box.call(Vector3(0, 0, -0.07), Vector3(0.014, 0.016, 0.075))          # barrel
 		box.call(Vector3(0, -0.045, 0.02), Vector3(0.012, 0.035, 0.014))      # grip
@@ -5969,8 +6027,13 @@ func held_frame(c: Ctrl) -> void:
 	if c.tool == "tape" or c.tool == "eraser" or c.tool.begins_with("pen:"):
 		c.ray.visible = false
 		c.reticle.visible = false
+	if c.tool == "ethernet":
+		c.ray.visible = false
+		c.reticle.visible = false
 	if c.tool == "tape":
 		tape_frame(c)
+	elif c.tool == "ethernet" or c.tool == "anderson":
+		cable_frame(c)
 	elif c.tool == "gun":
 		var gy: float = b.get("sy", 0.0)
 		if absf(gy) < 0.3:
@@ -6032,6 +6095,8 @@ func held_trigger_down(c: Ctrl) -> void:
 			else:
 				gun_fire(c)
 		"eraser": eraser_down(c)
+		"square": tip_down(c)               # Trace corners (aimed at the floor, see floor_point)
+		"ethernet", "anderson": cable_trigger(c)
 		_:
 			if c.tool.begins_with("pen:"):
 				pen_down(c)
@@ -6051,10 +6116,14 @@ func held_trigger_up(c: Ctrl) -> void:
 	elif c.tool == "gun":
 		c.tool_state["del_arm"] = false
 		c.tool_state.erase("full_t")
+	elif c.tool == "ethernet":
+		c.tool_state["tracing"] = false
 
 
 func held_grip_down(c: Ctrl) -> void:
 	match c.tool:
+		"square": tip_grip(c)
+		"ethernet", "anderson": cable_finish(c)
 		"tape":
 			if c.tool_state.has("hook"):
 				c.tool_state.erase("hook")
@@ -6144,6 +6213,105 @@ func _ribbon_tape(a: Vector3, b: Vector3) -> ArrayMesh:
 	return _lines_mesh(v)
 
 
+# ---------------------------------------------------------------- v0.53a cable tools (held)
+## Where the controller's ray meets the room floor (content space). Pointing level or up: 1 m out, dropped
+## onto the floor, so the point never floats.
+func aim_floor(c: Ctrl) -> Vector3:
+	var fy := floor_y_at(c.o.x, c.o.z)
+	if c.d.y < -0.05:
+		var t := (fy - c.o.y) / c.d.y
+		if t > 0.0 and t < 12.0:
+			var p := c.o + c.d * t
+			p.y = floor_y_at(p.x, p.z)
+			return p
+	var q: Vector3 = c.o + c.d * CURSOR_BOXDRAW
+	q.y = floor_y_at(q.x, q.z)
+	return q
+
+
+## The point each cable tool draws at: Ethernet = the plug tip 2 cm out (free in 3D); Anderson = the floor where you aim.
+func cable_point(c: Ctrl) -> Vector3:
+	if c.tool == "anderson":
+		return aim_floor(c)
+	var p := c.o + c.d * ETH_TIP
+	var sp = snap_point(p)
+	if sp != null and p.distance_to(sp) < TIP_SNAP:
+		return sp
+	return p
+
+
+func cable_trigger(c: Ctrl) -> void:
+	var st: Dictionary = c.tool_state
+	var pts: Array = st.get("pts", [])
+	var p := cable_point(c)
+	var close := 0.05 if c.tool == "anderson" else 0.02
+	if pts.size() >= 2 and p.distance_to(pts[-1]) < close:
+		cable_finish(c)                 # tap the last point again: done
+		return
+	pts.append(p)
+	st["pts"] = pts
+	var dn := _dot(p)
+	if c.tool == "ethernet":
+		dn.material_override = mat_ethernet
+	content.add_child(dn)
+	var dots: Array = st.get("dots", [])
+	dots.append(dn)
+	st["dots"] = dots
+	st["tracing"] = c.tool == "ethernet"
+	st["t0"] = Time.get_ticks_msec() / 1000.0
+	haptic(c, 0.35, 0.02)
+	if pts.size() == 1:
+		set_status("%s: first point. Keep going; tap the last point again or grip to finish." % ("Cable draw (power)" if c.tool == "anderson" else "Cable draw (free)"))
+
+
+func cable_frame(c: Ctrl) -> void:
+	var st: Dictionary = c.tool_state
+	var pts: Array = st.get("pts", [])
+	var p := cable_point(c)
+	# Ethernet: hold the trigger and move to trace the run freehand (a point every 3 cm).
+	if c.tool == "ethernet" and st.get("tracing", false) and c.btn.get("trigger", false) and pts.size() \
+			and Time.get_ticks_msec() / 1000.0 - float(st.get("t0", 0.0)) > 0.25 and p.distance_to(pts[-1]) >= FREEHAND_STEP:
+		pts.append(p)
+	if c.tool_fx == null:
+		c.tool_fx = MeshInstance3D.new()
+		content.add_child(c.tool_fx)
+		c.tool_lbl = make_label(C_ETHERNET if c.tool == "ethernet" else C_RED, 2)
+		content.add_child(c.tool_lbl)
+	var col: Color = C_ETHERNET if c.tool == "ethernet" else C_RED
+	c.tool_fx.material_override = _unlit(col, true)
+	var line := pts.duplicate()
+	line.append(p)
+	if line.size() == 1:
+		c.tool_fx.mesh = _tube_mesh([p, p + Vector3(0, 0.002, 0)], 0.01)
+		c.tool_lbl.visible = false
+		return
+	c.tool_fx.mesh = _lines_mesh(PackedVector3Array(line), true)
+	c.tool_lbl.visible = true
+	c.tool_lbl.position = p + Vector3(0, 0.05, 0)
+	set_label(c.tool_lbl, ["total " + L(path_len(line)), "this leg " + L(pts[-1].distance_to(p))])
+
+
+func cable_finish(c: Ctrl) -> void:
+	var st: Dictionary = c.tool_state
+	var pts: Array = st.get("pts", [])
+	for dn in st.get("dots", []):
+		if is_instance_valid(dn):
+			dn.queue_free()
+	st["pts"] = []
+	st["dots"] = []
+	st["tracing"] = false
+	if pts.size() < 2:
+		set_status("Cable run cancelled (it needs two points).")
+		return
+	var m := create_measure("cable" if c.tool == "anderson" else "ethernet", pts)
+	if m == null:
+		return
+	push_history(func(): remove_measure(m))
+	haptic(c, 0.6, 0.05)
+	set_status("%s: %s" % [m.name, measure_lines(m)[0].replace(m.name, "").strip_edges()])
+	persist()
+
+
 # ---------------------------------------------------------------- cut gun / copy gun
 func gun_mode(c: Ctrl) -> String:
 	return String(c.tool_state.get("gmode", "cut"))
@@ -6159,7 +6327,10 @@ func gun_set_mode(c: Ctrl, m: String) -> void:
 	set_status({"cut": "Gun: CUT. Shoot an object in, shoot again where it goes. Grip puts it back.",
 		"copy": "Gun: COPY. Load once, every trigger fires a copy. Grip empties it.",
 		"delete": "Gun: DELETE. Pull the trigger all the way to delete what you aim at. Undo brings it back.",
-		"pin": "Gun: PIN. Shoot an object to pin or unpin it."}[m])
+		"pin": "Gun: PIN. Shoot an object to pin or unpin it.",
+		"rename": "Gun: RENAME. Shoot an object to rename it (the gun goes back in the chest).",
+		"save": "Gun: SAVE. Shoot an object to save it into the Custom drawer.",
+		"hide": "Gun: HIDE. Shoot an object to hide it (still solid). Settings > Show hidden, then shoot it again to unhide."}[m])
 	haptic(c, 0.5 if m == "delete" else 0.25, 0.03)
 
 
@@ -6199,6 +6370,32 @@ func _gun_empty(c: Ctrl, loud := true) -> void:
 func gun_fire(c: Ctrl) -> void:
 	var gm := gun_mode(c)
 	var cut: bool = gm == "cut"
+	if gm in ["rename", "save", "hide"]:
+		if c.shape_hit == null:
+			set_status("Aim the gun at an object first.")
+			return
+		var g: Shape = c.shape_hit.shape
+		match gm:
+			"rename":
+				# v0.53a: one shot, one rename window, then the gun goes away: back to bare hands.
+				if refuse_pinned(c, g):
+					return
+				unequip(c, false)
+				if mode != "select":
+					set_tool("select", false)
+				open_keyboard(-1, g)
+				set_status("Rename %s: point and trigger the keys, OK to save. You're back to bare hands." % g.name)
+				haptic(c, 0.6, 0.05)
+			"save":
+				save_custom(g)
+				haptic(c, 0.6, 0.05)
+			"hide":
+				set_hidden(g, not g.hidden)
+				push_history(func(): set_hidden(g, not g.hidden))
+				set_status(("Hid %s. Still solid." % g.name) if g.hidden else ("%s is visible again." % g.name))
+				haptic(c, 0.5, 0.04)
+				persist()
+		return
 	if gm == "delete" or gm == "pin":
 		if c.shape_hit == null:
 			set_status("Aim the gun at an object first.")

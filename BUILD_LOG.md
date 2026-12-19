@@ -266,3 +266,6 @@ A rough, conventional estimate for the same scope by one experienced WebXR devel
 
 ## v0.52.0 (2026-12-20)
 - 07:54 (Brisbane) go, by voice: gun mode lettering, full-pull Delete (100 ms), pen controls swapped, floating tool tray, a body-locked tool tray that glides after you, Tools menu reduced to the trays, eraser removes measurements, folding fish table, stretcher cot legs fixed. First release on Aurora's new numbering (major / feature / fix). ETA given: 35 min. AI: code, 20 new self-tests, release.
+
+## v0.53a (2026-12-20)
+- 08:29 (Brisbane) go, by voice, after a design chat: menus replaced by a physical tool chest (six drawers of wireframe minis, tap to stack, grab to carry, rails to slide, "Framespace AR Workshop" badge), box draw as a carpenter's square aimed at the floor, gun Rename / Save / Hide modes (rename drops back to bare hands), Ethernet (free, blue) and Anderson (power, floor) cable tools, Jack in / To the real, tool trays removed. ETA given: 3.5 h. AI: design pushback, code (new chest.gd), 30 new self-tests (488 total), release.

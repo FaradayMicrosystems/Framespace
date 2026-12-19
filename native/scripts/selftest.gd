@@ -53,7 +53,7 @@ func run(m) -> void:
 	check("Yamaha XSR900 GP replaces the old motorcycle", labels.has("Yamaha XSR900 GP") and not labels.has("Motorcycle"))
 	var c20 = main.PALETTE[labels.find("20ft container")]
 	check("20ft container is 6058 x 2438 x 2591 mm outside", is_equal_approx(c20.dims.x, 6.058) and is_equal_approx(c20.dims.y, 2.591), str(c20.dims))
-	check("Palette loaded from objects.csv (160 objects, in 11 categories; v0.52: following tool tray + fish table)", main.PALETTE.size() == 160 and main.categories().size() == 11 and main.PALETTE[0].cat == "Pallets & boxes", str(main.PALETTE.size()))
+	check("Palette loaded from objects.csv (158 objects, in 11 categories; v0.53a: tool trays gone, the chest replaces them)", main.PALETTE.size() == 158 and main.categories().size() == 11 and main.PALETTE[0].cat == "Pallets & boxes", str(main.PALETTE.size()))
 	check("AU pallet loaded, old Person cylinder, Wheelchair turn, Office desk, Car (sedan), 42/48 RU racks and the 50 cm spacer are gone", not (labels.has("Rack 42RU 1200D") or labels.has("Rack 48RU 1200D") or labels.has("Shelf spacer 50 cm") or labels.has("AU pallet loaded") or labels.has("Person 1.75 m") or labels.has("Wheelchair turn") or labels.has("Office desk") or labels.has("Car (sedan)")))
 	var ibc = main.PALETTE[labels.find("IBC 1000 L")] if labels.has("IBC 1000 L") else null
 	check("IBC 1000 L is a real wireframe (cage, tank, base), not a plain box", ibc != null and ibc.outline.parts.size() > 60)
@@ -700,92 +700,27 @@ func run(m) -> void:
 	main.undo()
 	cq.shape_hit = null
 
-	# Face buttons: X / A = clipboard menu, Y / B = objects menu. Tap = palette that stays; hold = quick-pick.
+	# v0.53a: no pop-up menus on the buttons. X / A = Undo (hold = Redo), Y / B = call the tool chest, stick click = bare hands.
 	main.close_tools()
 	var cu = main.ctrls[0]
 	cu.drag = null
 	cu.shape_hit = null
 	cu.ui = null
+	var nu0: int = main.shapes.size()
+	main.on_button("box")
 	main.face_button(cu, "low", true, false, 10.0)
 	main.face_button(cu, "low", false, true, 10.1)
-	check("Tap X: clipboard menu opens 20 cm in front of the controller", main.ctx.is_open and main.ctx_attach == cu and absf(main.ctx.global_position.distance_to(cu.node.global_position) - 0.2) < 0.01, str(main.ctx.global_position))
-	check("...and stays open after the tap (palette)", main.ctx.is_open and main.ctx_hold == null)
-	var ctx_pos: Vector3 = main.ctx.global_position
-	cu.node.position += Vector3(0.3, 0.0, 0.0)
-	main._process(0.0)
-	check("...and stays where it opened when the hand moves", main.ctx.global_position.is_equal_approx(ctx_pos))
-	cu.node.position = Vector3.ZERO
+	check("v0.53a: tap X = Undo (no clipboard menu)", main.shapes.size() == nu0 and not main.ctx.is_open)
 	main.face_button(cu, "low", true, false, 11.0)
-	check("Tap X again closes it", not main.ctx.is_open)
+	main.face_button(cu, "low", false, true, 11.8)
+	check("...hold X = Redo", main.shapes.size() == nu0 + 1 and not main.ctx.is_open)
+	main.undo()
+	main.chest.root.position = Vector3(50, 0, 50)
 	main.face_button(cu, "high", true, false, 12.0)
 	main.face_button(cu, "high", false, true, 12.1)
-	check("Tap Y: objects menu (first category, up to 4 x 4) + sidebar (Tools, Custom, categories)", main.tray.is_open and main.tray_side.is_open and main.tray.items.size() == mini(16, main.cat_indices().size()) and main.tray_side.item("cat:Vehicles") != null and main.tray_side.item("cat:Tools") != null and main.tray_side.item("side:custom") != null and main.tray_side.item("side:save") == null)
-	check("...sidebar sits left of the grid", main.tray.to_local(main.tray_side.global_position).x < -(main.tray.size.x + main.tray_side.size.x) / 2.0 + 0.001)
-	check("...it opens 25 cm in front of that controller", absf(main.tray.global_position.distance_to(cu.node.global_position) - 0.25) < 0.01, str(main.tray.global_position))
-	cu.node.position += Vector3(0.3, -0.2, 0.1)
-	main._process(0.0)
-	check("...and rides along when the hand moves (palette)", absf(main.tray.global_position.distance_to(cu.node.global_position) - 0.25) < 0.01, str(main.tray.global_position - cu.node.global_position))
-	cu.node.position = Vector3.ZERO
-	main._process(0.0)
-	var cats_saved := []
-	for pp in main.PALETTE:
-		cats_saved.append(pp.cat)
-		pp.cat = "All"
-	main.tray_cat = "All"
-	main.refresh_tray()
-	main.scroll_tray(1)
-	check("Stick down on the objects menu scrolls a row (4 objects)", main.tray.items[0].id == "obj:4", str(main.tray.items[0].id))
-	main.scroll_tray(-5)
-	check("...and back up to the top (no further)", main.tray.items[0].id == "obj:0")
-	for k3 in main.PALETTE.size():
-		main.PALETTE[k3].cat = cats_saved[k3]
-	main.tray_cat = ""
-	main.run_side(cu, "cat:Vehicles")
-	check("Category buttons switch the grid (Vehicles)", main.tray_cat == "Vehicles" and main.tray.items.size() == 10 and main.tray.items.all(func(it): return main.PALETTE[int(it.id.substr(4))].cat == "Vehicles"))
-	main.run_side(cu, "cat:Pallets & boxes")
-	check("Tapped open, the hand carrying the menu can't use it (only the other hand)", main.tray_follow and main.tray_attach == cu)
-	var n1: int = main.shapes.size()
-	var cg2 = main.ctrls[1]
-	cg2.ui = {"panel": main.tray, "id": "obj:0", "dist": 0.5, "point": main.tray.global_position}
-	cg2.o = Vector3.ZERO
-	cg2.d = Vector3.FORWARD
-	main.on_trigger_down(cg2, {"trigger": true})
-	check("Picking from the palette drops it in front of you; the menu stays open", main.shapes.size() == n1 + 1 and cg2.drag == null and main.tray.is_open)
-	var sp = main.shapes[-1]
-	var hd: Vector3 = main.content.to_local(main.camera.global_position)
-	var near_edge: float = Vector2(sp.node.position.x - hd.x, sp.node.position.z - hd.z).length() - sp.dims.z / 2.0
-	check("...its near edge 50 cm in front of your head (to the grid), dropped onto what's below", absf(near_edge - 0.5) < 0.06 and sp.node.position.y < 1.0, "%s %s" % [near_edge, sp.node.position])
-	var bigi: int = labels.find("20ft container")
-	cg2.ui = {"panel": main.tray, "id": "obj:%d" % bigi, "dist": 0.5, "point": main.tray.global_position}
-	main.grab_from_tray(cg2, "obj:%d" % bigi, "trigger")
-	var bs2 = main.shapes[-1]
-	var ne2: float = Vector2(bs2.node.position.x - hd.x, bs2.node.position.z - hd.z).length() - bs2.dims.z / 2.0
-	check("...big things (a 20ft container) 2 m away", absf(ne2 - 2.0) < 0.06, str(ne2))
-	main.undo()
-	cg2.ui = null
-	main.on_drag_release(cg2)
-	main.undo()
-	main.face_button(cu, "high", true, false, 13.0)
-	check("Tap Y again closes it (and its sidebar)", not main.tray.is_open and not main.tray_side.is_open)
-	main.face_button(cu, "high", true, false, 14.0)
-	cu.ui = {"panel": main.tray, "id": "obj:0", "dist": 0.2, "point": main.tray.global_position}
-	var n2: int = main.shapes.size()
-	main.face_button(cu, "high", false, true, 14.6)
-	check("Hold Y and let go: nothing is picked, the menu stays up", main.shapes.size() == n2 and main.tray.is_open)
-	main.on_trigger_down(cu, {"trigger": true})
-	check("...trigger-grab an item: it's placed and the menu closes", main.shapes.size() == n2 + 1 and not main.tray.is_open)
-	cu.ui = null
-	main.on_drag_release(cu)
-	main.undo()
-	cu.shape_hit = {"shape": main.shapes[4], "point": main.shapes[4].node.position, "normal": Vector3.UP, "dist": 1.0}
-	main.face_button(cu, "low", true, false, 15.0)
-	cu.ui = {"panel": main.ctx, "id": "duplicate", "dist": 0.2, "point": main.ctx.global_position}
-	var n3: int = main.shapes.size()
-	main.face_button(cu, "low", false, true, 15.5)
-	check("v0.46: hold X, point at Duplicate, let go: nothing happens, the menu stays open (click to pick)", main.shapes.size() == n3 and main.ctx.is_open and main.ctx_hold == null)
-	main.close_tools()
-	cu.ui = null
-	cu.shape_hit = null
+	var hd0: Vector3 = main.content.to_local(main.camera.global_position)
+	var cd0: float = Vector2(main.chest.root.position.x - hd0.x, main.chest.root.position.z - hd0.z).length()
+	check("v0.53a: Y calls the tool chest over (in front of you, on the floor); no objects menu", not main.tray.is_open and main.chest.root.visible and cd0 < 1.2 and is_zero_approx(main.chest.root.position.y), str(main.chest.root.position))
 	var nb := {"high": false, "low": false, "trigger": false, "grip": false, "stick": false, "menu": false, "sx": 0.0, "sy": 0.0}
 	var press := func(k: String) -> void:
 		var b2: Dictionary = nb.duplicate()
@@ -793,54 +728,16 @@ func run(m) -> void:
 		main.process_input(cu, b2)
 		main.process_input(cu, nb.duplicate())
 	cu.btn = nb.duplicate()
+	main.set_tool("circle")
 	press.call("stick")
-	check("Stick click: Tools menu (Rotate/Move, Scale, Edit, Player move, Box draw, Cable run, Grid, Snap angle, Reset position, Show hidden; v0.49: no pointer Tape / Area / Volume)", main.menu.is_open and main.menu_kind == "tools" and main.menu.items.size() == 10 and main.menu.item("snapangle") != null and main.menu.item("showhidden") != null and main.menu.item("cable") != null and main.menu.item("tape") == null and main.menu.item("area") == null and main.menu.item("volume") == null and main.menu.item("boxdraw") != null and main.menu.item("grid") != null and main.menu.item("playermove") != null and main.menu.item("edit") != null, str(main.menu.items.size()))
-	check("...it pops up 70 cm in front of that controller", absf(main.menu.global_position.distance_to(cu.node.global_position) - 0.7) < 0.01, str(main.menu.global_position))
-	var mp0: Vector3 = main.menu.global_position
-	cu.node.position += Vector3(0.3, 0.1, -0.2)
-	main._process(0.0)
-	check("...and stays put when the hand moves", main.menu.global_position.is_equal_approx(mp0))
-	cu.node.position = Vector3.ZERO
-	cu.ui = {"panel": main.menu, "id": "cable", "dist": 0.7, "point": main.menu.global_position}
-	main.on_trigger_down(cu, {"trigger": true})
-	check("...point at a tool, pull the trigger: picked, and the menu closes", main.mode == "cable" and not main.menu.is_open)
-	cu.ui = null
-	main.set_tool("select")
-	press.call("stick")
-	cu.ui = {"panel": main.menu, "id": "resetpos", "dist": 0.7, "point": main.menu.global_position}
-	main.on_trigger_down(cu, {"trigger": true})
-	check("...any pick closes it (Reset position too)", not main.menu.is_open)
-	cu.ui = null
-	# v0.46: hold the stick click, point at a tool, let go: picked and closed. Tools menu only.
-	var sdown: Dictionary = nb.duplicate()
-	sdown["stick"] = true
-	cu.btn = nb.duplicate()
-	main.process_input(cu, sdown)
-	check("Hold stick click: the Tools menu opens", main.menu.is_open and main.menu_kind == "tools" and main.menu_hold == cu)
-	cu.stick_down_at -= 0.5
-	cu.ui = {"panel": main.menu, "id": "boxdraw", "dist": 0.7, "point": main.menu.global_position}
-	main.process_input(cu, nb.duplicate())
-	check("...point at Box draw and let go: Box draw is picked and the menu closes", main.mode == "boxdraw" and not main.menu.is_open)
-	main.set_tool("select")
-	cu.ui = null
-	cu.btn = nb.duplicate()
-	main.process_input(cu, sdown)
-	cu.stick_down_at -= 0.5
-	main.process_input(cu, nb.duplicate())
-	check("...let go over nothing: it closes, nothing changes", main.mode == "select" and not main.menu.is_open)
-	cu.btn = nb.duplicate()
-	main.process_input(cu, sdown)
-	cu.ui = {"panel": main.menu, "id": "cable", "dist": 0.7, "point": main.menu.global_position}
-	main.process_input(cu, nb.duplicate())
-	check("...a quick click still leaves it open (nothing picked on release)", main.menu.is_open and main.mode == "select")
-	cu.ui = null
-	main.close_menu()
-	cu.stick_down_at = -10.0
-	press.call("stick")
-	press.call("stick")
-	check("Stick click again closes it", not main.menu.is_open)
+	check("v0.53a: stick click opens no menu; it ends a pointer mode (back to bare hands)", not main.menu.is_open and main.mode == "select")
 	press.call("menu")
-	check("Left ≡: settings menu (17 buttons incl. Fix floor, no Occlusion toggle)", main.menu.is_open and main.menu_kind == "settings" and main.menu.items.size() == 17 and main.menu.item("fixfloor") != null and main.menu.item("occlude") == null and main.menu.item("units") != null and main.menu.item("tape") == null and main.menu.item("copy") == null, str(main.menu.items.size()))
+	check("Left ≡: settings menu (24 buttons: Jack in, Undo, Redo, Grid, Snap angle, Reset position, Show hidden + the old 17)", main.menu.is_open and main.menu_kind == "settings" and main.menu.items.size() == 24 and main.menu.item("jackin") != null and main.menu.item("redo") != null and main.menu.item("fixfloor") != null and main.menu.item("grid") != null and main.menu.item("occlude") == null and main.menu.item("copy") == null, str(main.menu.items.size()))
+	check("...the toggle reads Jack in", main.button_text("jackin") == "Jack in")
+	main.on_button("jackin")
+	check("v0.53a Jack in: black background behind the wireframes, button reads To the real", main.jacked and main.world_env.background_color == Color(0, 0, 0, 1) and main.button_text("jackin") == "To the real")
+	main.on_button("jackin")
+	check("...To the real: passthrough background back (clear)", not main.jacked and main.world_env.background_color.a == 0.0 and main.button_text("jackin") == "Jack in")
 	press.call("menu")
 	check("≡ again closes it", not main.menu.is_open)
 	cu.btn = {}
@@ -1492,7 +1389,7 @@ func run(m) -> void:
 	for i in main.PALETTE.size():
 		if main.PALETTE[i].label.begins_with("Whiteboard 1800"):
 			wbi = i
-	check("v0.52 Tools tab: no loose tape / gun / pen / eraser (they live in the trays); whiteboard, both tool trays, pointer modes, draw tools, grid", not tt_ids.any(func(x): return String(x).begins_with("tool:")) and tt_ids.size() == 17 and main.PEN_ORDER == ["green", "red", "darkblue", "black", "grey", "yellow"] and not tt_ids.has("tool:pen:white") and not tt_ids.has("tool:pen:lightblue") and main.PEN_COLORS.grey.v < 0.45 and tt_ids.has("obj:%d" % wbi) and tt_ids.has("mode:select") and not tt_ids.has("mode:tape") and not tt_ids.has("mode:area") and not tt_ids.has("mode:volume") and tt_ids.has("side:box") and tt_ids.has("side:trace") and tt_ids.has("mode:grid"), str(tt_ids))
+	check("Tools tab (old menu, unused since v0.53a): whiteboards, pointer modes, draw tools, grid", not tt_ids.any(func(x): return String(x).begins_with("tool:")) and tt_ids.size() == 15 and main.PEN_ORDER == ["green", "red", "darkblue", "black", "grey", "yellow"] and not tt_ids.has("tool:pen:white") and not tt_ids.has("tool:pen:lightblue") and main.PEN_COLORS.grey.v < 0.45 and tt_ids.has("obj:%d" % wbi) and tt_ids.has("mode:select") and not tt_ids.has("mode:tape") and not tt_ids.has("mode:area") and not tt_ids.has("mode:volume") and tt_ids.has("side:box") and tt_ids.has("side:trace") and tt_ids.has("mode:grid"), str(tt_ids))
 	main.scroll_tray(2)
 	check("v0.48: Tools tab shows everything, 4 wide, no scrolling", main.tray_items().size() == tt_ids.size() and main.tray_count() == tt_ids.size() and main.tray_scroll == 0 and main.TRAY_COLS == 4, str(main.tray_items().size()))
 	main.tray_page = "custom"
@@ -1734,6 +1631,12 @@ func run(m) -> void:
 	hc.shape_hit = null
 	stepg.call(-1.0)
 	stepg.call(-1.0)
+	check("v0.53a gun: after PIN comes RENAME (green, written on the gun)", main.gun_mode(hc) == "rename" and hc.tool_mesh.get_node("ModeLabel").text == "RENAME" and hc.tool_mesh.material_override.albedo_color == main.GUN_COLORS.rename)
+	stepg.call(-1.0)
+	check("...then SAVE", main.gun_mode(hc) == "save")
+	stepg.call(-1.0)
+	check("...then HIDE", main.gun_mode(hc) == "hide")
+	stepg.call(-1.0)
 	check("...and wraps round to CUT", main.gun_mode(hc) == "cut")
 	hc.btn = {}
 	# v0.52 one pen: stick up / down changes colour.
@@ -1759,63 +1662,151 @@ func run(m) -> void:
 	main.grab_from_tray(hc, "tool:pen", "trigger")
 	check("...picking the pen again keeps the last colour", hc.tool == "pen:red")
 	main.unequip(hc, false)
-	# v0.51 tool tray.
-	var tti: int = -1
-	for k in main.PALETTE.size():
-		if main.PALETTE[k].label == "Tool tray":
-			tti = k
-	var tray = main.make_shape("box", main.PALETTE[tti].dims, Vector3(82, 0.04, 82), Quaternion.IDENTITY, "Tool tray 01", main.PALETTE[tti].outline)
-	check("v0.51: Tool tray in the palette, shows tape, gun, pen and eraser lying in it", tti >= 0 and tray.node.get_node_or_null("TraySlots") != null and tray.node.get_node("TraySlots").get_child_count() == 4)
-	hc.o = tray.node.transform * main.tray_slot(tray, 1) + Vector3(0, 0.05, 0)
-	hc.drag = null
-	check("...empty hand in the tray picks up the tool there (gun)", main.tray_pick(hc) and hc.tool == "gun")
-	main.update_tray_slots()
-	check("...and it disappears from the tray while in your hand", not tray.node.get_node("TraySlots/gun").visible and tray.node.get_node("TraySlots/tape").visible)
-	hc.o = tray.node.position + Vector3(0.1, 0.2, 0)
-	check("...hand over the tray is found", main.tray_under_hand(hc) == tray)
-	var gb := {"high": false, "low": false, "trigger": false, "grip": true, "stick": false, "menu": false, "sx": 0.0, "sy": 0.0}
-	hc.ui = null
-	main.on_grip_down(hc, gb)
-	main.update_tray_slots()
-	check("...grip over the tray puts the tool back", hc.tool == "" and tray.node.get_node("TraySlots/gun").visible)
-	hc.o = Vector3(90, 1.2, 90)
-	check("...away from the tray nothing is picked", not main.tray_pick(hc) and main.tray_under_hand(hc) == null)
-	var tp0: Vector3 = tray.node.position + Vector3(0, 1.0, 0)
-	tray.node.position = tp0
-	main.settle(tray)
-	check("v0.52: the tool tray floats: let go in mid-air it stays there", tray.node.position.distance_to(tp0) < 1e-4, str(tray.node.position))
-	main.remove_shape(tray)
-	var fti: int = -1
-	for k in main.PALETTE.size():
-		if main.PALETTE[k].label == "Tool tray (follows you)":
-			fti = k
-	var body0 := Transform3D(Basis.IDENTITY, Vector3(90, 1.6, 90))
-	var ft = main.make_shape("box", main.PALETTE[fti].dims, Vector3(90.4, 1.0, 89.6), Quaternion.IDENTITY, "Tool tray 02", main.PALETTE[fti].outline)
-	hc.o = Vector3(0, -50, 0)
-	for k in main.ctrls:
-		if k != hc:
-			k.o = Vector3(0, -50, 0)
-	main.update_follow_trays(0.016, body0)
-	check("v0.52: a following tool tray (floats, follows)", fti >= 0 and ft.outline.get("follow", false) and main.mount_of(ft) == "free" and ft.outline.get("tooltray", false))
-	for k in 60:
-		main.update_follow_trays(0.016, Transform3D(Basis.IDENTITY, Vector3(90.15, 1.6, 90.1)))
-	check("...small moves (15 cm) don't move it at all", ft.node.position.distance_to(Vector3(90.4, 1.0, 89.6)) < 1e-4, str(ft.node.position))
-	var body1 := Transform3D(Basis(Vector3.UP, deg_to_rad(90.0)), Vector3(92, 1.6, 90))
-	main.update_follow_trays(0.016, body1)
-	var d1: float = ft.node.position.distance_to((body1 * Transform3D(Basis.IDENTITY, Vector3(0.4, -0.6, -0.4))).origin)
-	check("...walking 2 m and turning: it glides, not jumps (first frame moves only a little of the 1.2 m)", d1 > 1.0, str(d1))
-	for k in 180:
-		main.update_follow_trays(0.016, body1)
-	var fwant: Vector3 = (body1 * Transform3D(Basis.IDENTITY, Vector3(0.4, -0.6, -0.4))).origin
-	check("...and settles in the same place next to you within ~3 s", ft.node.position.distance_to(fwant) < 0.01, "%s vs %s" % [ft.node.position, fwant])
-	hc.o = ft.node.position + Vector3(0, 0.1, 0)
-	var fp0: Vector3 = ft.node.position
-	for k in 30:
-		main.update_follow_trays(0.016, Transform3D(Basis.IDENTITY, Vector3(95, 1.6, 95)))
-	check("...it holds still while your hand is reaching into it", ft.node.position.distance_to(fp0) < 1e-4)
-	hc.o = Vector3(0, -50, 0)
-	main.remove_shape(ft)
-	main.remove_shape(gvic)
+	# v0.53a tool chest: drawers instead of menus.
+	var q53_ch = main.chest
+	q53_ch.root.transform = Transform3D(Basis.IDENTITY, Vector3(80, 0, 80))
+	q53_ch.root.visible = true
+	for dd in q53_ch.drawers:
+		dd.ext = 0.0
+		dd.goal = 0.0
+	var q53_settle_ch := func() -> void:
+		for _k in 40:
+			q53_ch.update(0.05)
+	check("v0.53a: the tool chest stands in the room: 2 m x 600 mm, 6 drawers, AR Workshop badge on top", q53_ch.root.visible and q53_ch.drawers.size() == 6 and is_equal_approx(q53_ch.W, 2.0) and is_equal_approx(q53_ch.D, 0.6) and q53_ch.root.get_node("Badge").text == "FRAMESPACE AR WORKSHOP")
+	var q53_n_objs := 0
+	for di in 6:
+		for it in q53_ch.items_for(di):
+			if it.kind == "obj":
+				q53_n_objs += 1
+	check("...every object in objects.csv is in a drawer (158)", q53_n_objs == main.PALETTE.size(), str(q53_n_objs))
+	check("...no tool trays anywhere (the chest replaces them)", not main.PALETTE.any(func(pp): return pp.get("outline", {}).get("tooltray", false)))
+	var q53_tools_items: Array = q53_ch.items_for(0)
+	check("...Tools drawer: 7 held tools, the 2 whiteboards, 15 pointer modes", q53_tools_items.size() == 24 and q53_tools_items.filter(func(it): return it.kind == "tool").size() == 7 and q53_tools_items.filter(func(it): return it.kind == "mode").size() == 15, str(q53_tools_items.size()))
+	var q53_hk = main.ctrls[1]
+	q53_hk.drag = null
+	q53_hk.ui = null
+	q53_hk.shape_hit = null
+	q53_hk.target = null
+	q53_hk.btn = {}
+	q53_hk.d = Vector3.UP
+	q53_hk.o = q53_ch.root.transform * Vector3(0.3, q53_ch._handle_y(0), q53_ch.D / 2.0 + 0.03)
+	check("...trigger on a drawer handle opens it", q53_ch.trigger_down(q53_hk) and q53_ch.drawers[0].goal > 0.4)
+	q53_settle_ch.call()
+	check("...it slides out 45 cm and shows its minis", absf(q53_ch.drawers[0].ext - 0.45) < 0.002 and q53_ch.drawers[0].minis.visible and q53_ch.drawers[0].minis.get_child_count() == 24)
+	var q53_mini_at := func(di: int, idx: int) -> Vector3:
+		var mi = q53_ch.drawers[di].minis.get_node("M%d" % idx)
+		return q53_ch.root.transform * (mi.position + Vector3(0, 0, q53_ch.drawers[di].ext))
+	q53_hk.o = q53_mini_at.call(0, 1) + Vector3(0, 0.02, 0)
+	check("...hand on the gun mini: trigger picks the gun up", q53_ch.trigger_down(q53_hk) and q53_hk.tool == "gun")
+	q53_ch.update(0.05)
+	check("...and it's gone from the drawer while in your hand", not q53_ch.drawers[0].minis.get_node("M1").visible and q53_ch.drawers[0].minis.get_node("M0").visible)
+	check("...grip over the open Tools drawer puts it back", q53_ch.grip_down(q53_hk) and q53_hk.tool == "")
+	q53_ch.update(0.05)
+	check("...and it's back in the drawer", q53_ch.drawers[0].minis.get_node("M1").visible)
+	q53_hk.o = q53_mini_at.call(0, 7 + 2 + 8) + Vector3(0, 0.01, 0)
+	q53_ch.trigger_down(q53_hk)
+	check("...a mode card (Circle 3-pt) turns that mode on", main.mode == "circle")
+	q53_hk.o = q53_mini_at.call(0, 9) + Vector3(0, 0.01, 0)
+	q53_ch.trigger_down(q53_hk)
+	check("...the Hands card goes back to grab and move", main.mode == "select")
+	# Open the Pallets drawer by its handle: the Tools drawer closes (one at a time).
+	q53_hk.o = q53_ch.root.transform * Vector3(-0.2, q53_ch._handle_y(1), q53_ch.D / 2.0 + 0.03 + q53_ch.drawers[1].ext)
+	q53_ch.trigger_down(q53_hk)
+	q53_settle_ch.call()
+	check("...opening another drawer closes the first", q53_ch.is_open(1) and not q53_ch.is_open(0) and q53_ch.drawers[0].ext < 0.01)
+	var q53_pal_items: Array = q53_ch.drawers[1].items
+	check("...Pallets · Containers · Vehicles drawer holds those 40 objects", q53_pal_items.size() == 40 and main.PALETTE[q53_pal_items[0].id].cat == "Pallets & boxes", str(q53_pal_items.size()))
+	var q53_ns0: int = main.shapes.size()
+	q53_hk.o = q53_mini_at.call(1, 0)
+	q53_ch.trigger_down(q53_hk)
+	q53_ch.trigger_up(q53_hk)
+	check("...tap a mini: a full-size one appears beside the chest", main.shapes.size() == q53_ns0 + 1 and main.shapes[-1].name.begins_with(main.PALETTE[q53_pal_items[0].id].label))
+	var q53_st1 = main.shapes[-1]
+	var q53_lp1: Vector3 = q53_ch.local(q53_st1.node.position)
+	check("...on the floor, past the chest's right end", q53_lp1.x > q53_ch.W / 2.0 and absf(q53_st1.node.position.y - main.half_height(q53_st1)) < 0.01, str(q53_lp1))
+	q53_ch.trigger_down(q53_hk)
+	q53_ch.trigger_up(q53_hk)
+	var q53_st2 = main.shapes[-1]
+	check("...tap again: the next one stacks on top", main.shapes.size() == q53_ns0 + 2 and Vector2(q53_st2.node.position.x, q53_st2.node.position.z).distance_to(Vector2(q53_st1.node.position.x, q53_st1.node.position.z)) < 0.01 and q53_st2.node.position.y > q53_st1.node.position.y + 0.05, "%s %s" % [q53_st1.node.position, q53_st2.node.position])
+	check("...the stack rides on the bottom one (grab it, carry them all)", main.riders_of(q53_st1).has(q53_st2))
+	q53_hk.btn = {"trigger": true}
+	q53_hk.d = Vector3(0, 0, 1)
+	q53_ch.trigger_down(q53_hk)
+	q53_hk.o += Vector3(0, 0.05, 0.12)
+	q53_ch.frame(q53_hk, 0.016)
+	check("...grab a mini and pull: it comes out full size in your hand", main.shapes.size() == q53_ns0 + 3 and q53_hk.drag != null and q53_hk.drag.type == "free" and q53_hk.drag.shape == main.shapes[-1])
+	main.on_drag_release(q53_hk)
+	q53_hk.btn = {}
+	for _u in 3:
+		main.undo()
+	# Grip the handle and pull: the drawer follows your hand.
+	q53_hk.o = q53_ch.root.transform * Vector3(0, q53_ch._handle_y(1), q53_ch.D / 2.0 + 0.03 + q53_ch.drawers[1].ext)
+	check("...grip on a handle grabs the drawer", q53_ch.grip_down(q53_hk) and q53_hk.drag != null and q53_hk.drag.type == "drawer")
+	q53_hk.o += Vector3(0, 0, -0.25)
+	q53_ch.update_drag(q53_hk, q53_hk.drag, 0.016)
+	check("...push it in 25 cm and it follows", absf(q53_ch.drawers[1].ext - 0.20) < 0.005, str(q53_ch.drawers[1].ext))
+	q53_hk.drag = null
+	# Grip the rails: slide the chest.
+	q53_hk.o = q53_ch.root.transform * Vector3(0.9, q53_ch.TOP + 0.08, -q53_ch.D / 2.0 - 0.04)
+	check("...grip on the rails grabs the chest", q53_ch.grip_down(q53_hk) and q53_hk.drag != null and q53_hk.drag.type == "chest")
+	q53_hk.o += Vector3(1.0, 0.3, -0.5)
+	q53_ch.update_drag(q53_hk, q53_hk.drag, 0.016)
+	check("...it slides with your hand, staying on the floor", q53_ch.root.position.distance_to(Vector3(81, 0, 79.5)) < 0.001, str(q53_ch.root.position))
+	q53_hk.drag = null
+	check("...where it stands is saved with the room", main.room_data().has("chest") and absf(main.room_data().chest.pos[0] - 81.0) < 0.001)
+	for dd in q53_ch.drawers:
+		dd.goal = 0.0
+	q53_settle_ch.call()
+	# Carpenter's square: box draw, aimed at the floor.
+	main.equip(q53_hk, "square")
+	check("v0.53a carpenter's square: in your hand it draws outlines on the floor (corners, close, lift for height)", q53_hk.tool == "square" and main.mode == "trace")
+	q53_hk.o = Vector3(70, 1.2, 70)
+	q53_hk.d = Vector3(0, -1, -1).normalized()
+	var q53_fp: Vector3 = main.floor_point(q53_hk)
+	check("...the point lands on the floor where you aim, like a gun", q53_fp.distance_to(Vector3(70, 0, 68.8)) < 0.02, str(q53_fp))
+	main.unequip(q53_hk, false)
+	check("...put it away: back to bare hands", main.mode == "select")
+	# Ethernet: the plug tip draws free in the air, in blue.
+	main.equip(q53_hk, "ethernet")
+	q53_hk.d = Vector3.FORWARD
+	q53_hk.o = Vector3(70, 1.0, 70)
+	check("v0.53a Cable draw (free): the tip is 2 cm past the controller", main.cable_point(q53_hk).distance_to(Vector3(70, 1.0, 69.98)) < 1e-4)
+	main.held_trigger_down(q53_hk)
+	main.held_trigger_up(q53_hk)
+	q53_hk.o = Vector3(71, 1.5, 70)
+	main.held_trigger_down(q53_hk)
+	main.held_trigger_up(q53_hk)
+	var q53_nm1: int = main.measures.size()
+	main.held_grip_down(q53_hk)
+	var q53_em1 = main.measures[-1]
+	check("...grip finishes the run: an Ethernet measurement in blue", main.measures.size() == q53_nm1 + 1 and q53_em1.type == "ethernet" and q53_em1.name.begins_with("Ethernet") and absf(main.path_len(q53_em1.points) - Vector2(1.0, 0.5).length()) < 0.001 and main.mat_ethernet.albedo_color == main.C_ETHERNET)
+	check("...it saves with the room as an Ethernet run", main.room_data().measurements.any(func(x): return x.type == "ethernet"))
+	main.unequip(q53_hk, false)
+	# Anderson: point and shoot, it locks to the floor.
+	main.equip(q53_hk, "anderson")
+	q53_hk.o = Vector3(70, 1.2, 70)
+	q53_hk.d = Vector3(0, -1, -1).normalized()
+	main.held_trigger_down(q53_hk)
+	q53_hk.d = Vector3(1, -1, -1).normalized()
+	main.held_trigger_down(q53_hk)
+	main.held_trigger_down(q53_hk)       # the last point again: finished
+	var q53_am = main.measures[-1]
+	check("v0.53a Cable draw (power): shoots points onto the floor, red / black twin cable", q53_am.type == "cable" and q53_am.points.size() == 2 and q53_am.points.all(func(q): return absf(q.y) < 0.01) and q53_am.node.get_node_or_null("CableCore0") != null)
+	main.unequip(q53_hk, false)
+	main.undo()
+	main.undo()
+	# Gun RENAME: one shot, one rename window, back to bare hands.
+	var q53_rv = main.make_shape("box", {"x": 0.3, "y": 0.3, "z": 0.3}, Vector3(72, 0.15, 72), Quaternion.IDENTITY, "RenameMe")
+	main.equip(q53_hk, "gun")
+	main.gun_set_mode(q53_hk, "rename")
+	q53_hk.shape_hit = {"shape": q53_rv, "point": q53_rv.node.position, "normal": Vector3.UP, "dist": 1.0}
+	main.held_trigger_down(q53_hk)
+	check("v0.53a gun RENAME: shooting opens one rename keyboard and drops you back to bare hands", main.kbd.is_open and main.kbd_shape == q53_rv and q53_hk.tool == "" and main.mode == "select")
+	main.keyboard_key("k:cancel")
+	q53_hk.shape_hit = null
+	main.remove_shape(q53_rv)
+	q53_hk.btn = {}
+
 	# v0.52 eraser also rubs out measurements.
 	var em = main.create_measure("line", [Vector3(88, 1.0, 88), Vector3(89, 1.0, 88)])
 	main.grab_from_tray(hc, "tool:eraser", "trigger")
