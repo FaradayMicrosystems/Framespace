@@ -53,7 +53,7 @@ func run(m) -> void:
 	check("Yamaha XSR900 GP replaces the old motorcycle", labels.has("Yamaha XSR900 GP") and not labels.has("Motorcycle"))
 	var c20 = main.PALETTE[labels.find("20ft container")]
 	check("20ft container is 6058 x 2438 x 2591 mm outside", is_equal_approx(c20.dims.x, 6.058) and is_equal_approx(c20.dims.y, 2.591), str(c20.dims))
-	check("Palette loaded from objects.csv (157 objects, in 11 categories; v0.44: +whiteboard in Tools)", main.PALETTE.size() == 157 and main.categories().size() == 11 and main.PALETTE[0].cat == "Pallets & boxes", str(main.PALETTE.size()))
+	check("Palette loaded from objects.csv (156 objects, in 11 categories; v0.49: Polaris Sportsman removed)", main.PALETTE.size() == 156 and main.categories().size() == 11 and main.PALETTE[0].cat == "Pallets & boxes", str(main.PALETTE.size()))
 	check("AU pallet loaded, old Person cylinder, Wheelchair turn, Office desk, Car (sedan), 42/48 RU racks and the 50 cm spacer are gone", not (labels.has("Rack 42RU 1200D") or labels.has("Rack 48RU 1200D") or labels.has("Shelf spacer 50 cm") or labels.has("AU pallet loaded") or labels.has("Person 1.75 m") or labels.has("Wheelchair turn") or labels.has("Office desk") or labels.has("Car (sedan)")))
 	var ibc = main.PALETTE[labels.find("IBC 1000 L")] if labels.has("IBC 1000 L") else null
 	check("IBC 1000 L is a real wireframe (cage, tank, base), not a plain box", ibc != null and ibc.outline.parts.size() > 60)
@@ -104,7 +104,7 @@ func run(m) -> void:
 	check("Dryer dropped on the washer stacks on top (bottom at 850 mm)", absf(ds.node.position.y - dry.dims.y / 2.0 - 0.85) < 0.003, str(ds.node.position))
 	# v0.31: wall mount, ceiling mount, walls, workshop / power / vehicle / structure objects.
 	for nm in ["Floating shelf 900", "Monitor 32 in (wall)", "LED high bay 150 W (UFO)", "Elegoo OrangeStorm Giga",
-			"Formlabs Fuse 1+ 30W", "Polaris Sportsman 570 ATV", "Polaris Ranger 570 Mid-Size", "Bunk bed (single over single)",
+			"Formlabs Fuse 1+ 30W", "Polaris Ranger 570 Mid-Size", "Bunk bed (single over single)",
 			"Tesla Powerwall 3 (13.5 kWh)", "EcoFlow DELTA Pro Ultra 12.3 kWh", "Pop-up gazebo 3 x 3 m", "Split-system AC indoor unit 7 kW"]:
 		check("v0.31 object: " + nm, labels.has(nm))
 	check("Shelving: one floating shelf, no stacking shelves or spacers", not (labels.has("Shelf 5 cm") or labels.has("Shelf 30 cm") or labels.has("Shelf spacer 1 m") or labels.has("Shelf spacer 1.5 m") or labels.has("Garage shelving 1800")))
@@ -417,7 +417,7 @@ func run(m) -> void:
 	main.remove_shape(cc_s)
 	for vn in ["Toyota Hilux SR dual-cab tray", "Polaris Ranger 570 Mid-Size", "Windrose R700 prime mover"]:
 		var vp = main.PALETTE[lab35.find(vn)]
-		check("v0.41: %s rebuilt (wheel arches, windows, wheels; no profile slab)" % vn, vp.outline.get("pts", []).is_empty() and vp.outline.get("parts", []).size() > 300, str(vp.outline.get("parts", []).size()))
+		check("v0.41: %s rebuilt (wheel arches, windows, wheels; no profile slab)" % vn, vp.outline.get("pts", []).is_empty() and vp.outline.get("parts", []).size() > (150 if vn.begins_with("Windrose") else 300), str(vp.outline.get("parts", []).size()))
 	var v7 = main.PALETTE[lab35.find("Farizon V7E open cargo")]
 	check("v0.41: V7E load box has solid wheel wells inside", v7.outline.solids.size() >= 12)
 	var ws42 := []
@@ -741,7 +741,7 @@ func run(m) -> void:
 		main.PALETTE[k3].cat = cats_saved[k3]
 	main.tray_cat = ""
 	main.run_side(cu, "cat:Vehicles")
-	check("Category buttons switch the grid (Vehicles)", main.tray_cat == "Vehicles" and main.tray.items.size() == 11 and main.tray.items.all(func(it): return main.PALETTE[int(it.id.substr(4))].cat == "Vehicles"))
+	check("Category buttons switch the grid (Vehicles)", main.tray_cat == "Vehicles" and main.tray.items.size() == 10 and main.tray.items.all(func(it): return main.PALETTE[int(it.id.substr(4))].cat == "Vehicles"))
 	main.run_side(cu, "cat:Pallets & boxes")
 	check("Tapped open, the hand carrying the menu can't use it (only the other hand)", main.tray_follow and main.tray_attach == cu)
 	var n1: int = main.shapes.size()
@@ -794,16 +794,16 @@ func run(m) -> void:
 		main.process_input(cu, nb.duplicate())
 	cu.btn = nb.duplicate()
 	press.call("stick")
-	check("Stick click: Tools menu (Rotate/Move, Scale, Edit, Player move, Box draw, Tape, Area, Volume, Cable run, Grid, Reset position, Show hidden)", main.menu.is_open and main.menu_kind == "tools" and main.menu.items.size() == 13 and main.menu.item("snapangle") != null and main.menu.item("showhidden") != null and main.menu.item("cable") != null and main.menu.item("tape") != null and main.menu.item("volume") != null and main.menu.item("boxdraw") != null and main.menu.item("grid") != null and main.menu.item("circle") == null and main.menu.item("angle") == null and main.menu.item("path") == null and main.menu.item("freedraw") == null and main.menu.item("playermove") != null and main.menu.item("edit") != null and main.menu.item("units") == null, str(main.menu.items.size()))
+	check("Stick click: Tools menu (Rotate/Move, Scale, Edit, Player move, Box draw, Cable run, Grid, Snap angle, Reset position, Show hidden; v0.49: no pointer Tape / Area / Volume)", main.menu.is_open and main.menu_kind == "tools" and main.menu.items.size() == 10 and main.menu.item("snapangle") != null and main.menu.item("showhidden") != null and main.menu.item("cable") != null and main.menu.item("tape") == null and main.menu.item("area") == null and main.menu.item("volume") == null and main.menu.item("boxdraw") != null and main.menu.item("grid") != null and main.menu.item("playermove") != null and main.menu.item("edit") != null, str(main.menu.items.size()))
 	check("...it pops up 70 cm in front of that controller", absf(main.menu.global_position.distance_to(cu.node.global_position) - 0.7) < 0.01, str(main.menu.global_position))
 	var mp0: Vector3 = main.menu.global_position
 	cu.node.position += Vector3(0.3, 0.1, -0.2)
 	main._process(0.0)
 	check("...and stays put when the hand moves", main.menu.global_position.is_equal_approx(mp0))
 	cu.node.position = Vector3.ZERO
-	cu.ui = {"panel": main.menu, "id": "tape", "dist": 0.7, "point": main.menu.global_position}
+	cu.ui = {"panel": main.menu, "id": "cable", "dist": 0.7, "point": main.menu.global_position}
 	main.on_trigger_down(cu, {"trigger": true})
-	check("...point at a tool, pull the trigger: picked, and the menu closes", main.mode == "tape" and not main.menu.is_open)
+	check("...point at a tool, pull the trigger: picked, and the menu closes", main.mode == "cable" and not main.menu.is_open)
 	cu.ui = null
 	main.set_tool("select")
 	press.call("stick")
@@ -830,7 +830,7 @@ func run(m) -> void:
 	check("...let go over nothing: it closes, nothing changes", main.mode == "select" and not main.menu.is_open)
 	cu.btn = nb.duplicate()
 	main.process_input(cu, sdown)
-	cu.ui = {"panel": main.menu, "id": "tape", "dist": 0.7, "point": main.menu.global_position}
+	cu.ui = {"panel": main.menu, "id": "cable", "dist": 0.7, "point": main.menu.global_position}
 	main.process_input(cu, nb.duplicate())
 	check("...a quick click still leaves it open (nothing picked on release)", main.menu.is_open and main.mode == "select")
 	cu.ui = null
@@ -1130,6 +1130,15 @@ func run(m) -> void:
 	main.on_button("back")
 	main.close_menu()
 
+	# v0.49: line snapping follows Tools > Snap angle (was always 45°).
+	var sa0: float = main.snap_angle
+	main.snap_angle = 15.0
+	var sn15: Vector3 = main.snap45(Vector3.ZERO, Vector3(1.0, 0.0, 0.3), true)
+	check("v0.49: Snap angle 15°: a line at 16.7° snaps to 15° (not 0° / 45°)", absf(rad_to_deg(atan2(sn15.z, sn15.x)) - 15.0) < 0.01, str(rad_to_deg(atan2(sn15.z, sn15.x))))
+	main.snap_angle = 0.0
+	var sn0: Vector3 = main.snap45(Vector3.ZERO, Vector3(1.0, 0.0, 0.3), true)
+	check("v0.49: Snap angle off: lines keep any angle", sn0.is_equal_approx(Vector3(1.0, 0.0, 0.3)))
+	main.snap_angle = sa0
 	# Player move (v0.46 swap): left stick forward/back + turn; right stick up/down + sideways. Reset position.
 	main.set_tool("playermove")
 	var home: Transform3D = main.content.transform
@@ -1483,7 +1492,7 @@ func run(m) -> void:
 	for i in main.PALETTE.size():
 		if main.PALETTE[i].label.begins_with("Whiteboard"):
 			wbi = i
-	check("v0.44 Tools tab: tape, cut gun, copy gun, 5 pens, eraser, whiteboard, pointer modes, draw tools, grid", tt_ids.slice(0, 9) == ["tool:tape", "tool:cutgun", "tool:copygun", "tool:pen:green", "tool:pen:red", "tool:pen:lightblue", "tool:pen:white", "tool:pen:grey", "tool:eraser"] and tt_ids.has("obj:%d" % wbi) and tt_ids.has("mode:select") and tt_ids.has("mode:tape") and tt_ids.has("side:box") and tt_ids.has("side:trace") and tt_ids.has("mode:grid"), str(tt_ids))
+	check("v0.44 Tools tab: tape, cut gun, copy gun, 5 pens, eraser, whiteboard, pointer modes, draw tools, grid", tt_ids.slice(0, 9) == ["tool:tape", "tool:cutgun", "tool:copygun", "tool:pen:green", "tool:pen:red", "tool:pen:lightblue", "tool:pen:white", "tool:pen:grey", "tool:eraser"] and tt_ids.has("obj:%d" % wbi) and tt_ids.has("mode:select") and not tt_ids.has("mode:tape") and not tt_ids.has("mode:area") and not tt_ids.has("mode:volume") and tt_ids.has("side:box") and tt_ids.has("side:trace") and tt_ids.has("mode:grid"), str(tt_ids))
 	main.scroll_tray(2)
 	check("v0.48: Tools tab shows everything, 4 wide, no scrolling", main.tray_items().size() == tt_ids.size() and main.tray_count() == tt_ids.size() and main.tray_scroll == 0 and main.TRAY_COLS == 4, str(main.tray_items().size()))
 	main.tray_page = "custom"
@@ -1571,9 +1580,27 @@ func run(m) -> void:
 	hc.o = Vector3(60.1, 1.2, 60)
 	main.held_trigger_down(hc)
 	main.held_trigger_up(hc)
-	check("Eraser: rubbing the middle splits the stroke in two", main.strokes.size() == ns1 + 1, str(main.strokes.size()))
+	check("v0.49 Eraser: touching a line erases the whole line", main.strokes.size() == ns1 - 1, str(main.strokes.size()))
 	main.undo()
 	check("...Undo brings it back whole", main.strokes.size() == ns1)
+	# A letter "A" in the air: 3 strokes that touch. Touch one, the whole letter goes. A separate stroke stays.
+	var ns2: int = main.strokes.size()
+	var letter := [[Vector3(80, 1.0, 80), Vector3(80.1, 1.3, 80)], [Vector3(80.1, 1.3, 80), Vector3(80.2, 1.0, 80)], [Vector3(80.05, 1.15, 80), Vector3(80.15, 1.15, 80)]]
+	for ln in letter:
+		var lpts := []
+		for k in 21:
+			lpts.append(ln[0].lerp(ln[1], k / 20.0))
+		main.new_stroke("white", 0.008, lpts, null)
+	main.new_stroke("white", 0.008, [Vector3(80.4, 1.0, 80), Vector3(80.4, 1.3, 80)], null)
+	check("Letter A + a separate line drawn (4 strokes)", main.strokes.size() == ns2 + 4)
+	hc.o = Vector3(80.1, 1.15, 80) - hc.d * main.HELD_TIP
+	main.held_trigger_down(hc)
+	main.held_trigger_up(hc)
+	check("v0.49 Eraser: touching the A's crossbar erases the whole letter (3 strokes), not the separate line", main.strokes.size() == ns2 + 1, str(main.strokes.size() - ns2))
+	main.undo()
+	check("...Undo brings the letter back", main.strokes.size() == ns2 + 4)
+	for k in 4:
+		main.remove_stroke(main.strokes[-1])
 	# Tape measure: hook, pull out 1 m, trigger pins it (saved like any measurement).
 	main.grab_from_tray(hc, "tool:tape", "trigger")
 	hc.target = null

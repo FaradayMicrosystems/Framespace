@@ -9,7 +9,7 @@ extends Node3D
 const UIPanel := preload("res://scripts/ui_panel.gd")
 const SceneAnchorScene := preload("res://scene_anchor.tscn")
 
-const BUILD := "0.48"
+const BUILD := "0.49"
 const MIN_SIZE := 0.01        # 1 cm smallest dimension
 const SNAP_POINT := 0.025     # tape points snap to corners/points within 2.5 cm
 const CLIP_MAX := 5
@@ -275,7 +275,7 @@ func load_palette() -> void:
 # Objects live in the Y / B objects menu; cut, copy, paste, duplicate, delete, pin, size and undo in the X / A clipboard menu.
 const MENU_TOOLS := [
 	"select", "scale", "edit", "playermove", "boxdraw",
-	"tape", "area", "volume", "cable", "grid", "snapangle",
+	"cable", "grid", "snapangle",     # v0.49: pointer Tape / Area / Volume removed (the tape in your hand replaces them)
 	"resetpos", "showhidden",
 ]
 const MENU_SETTINGS := [
@@ -295,6 +295,7 @@ const SPAWN_BIG := 2.0          # ...2 m for big ones (over 1.5 m long or wide)
 const TRAY_COLS := 4
 const TRAY_ROWS := 4
 const TIP_MODES := ["trace", "boxmake"]   # draw with the tip of the controller
+const FLOOR_DRAW := ["boxdraw", "trace", "walldraw", "ceildraw"]   # v0.49: these draw on the floor, the dot shows there
 const TIP_SNAP := 0.03          # tip points join an earlier point within 3 cm (closes loops, shares corners)
 const FREEHAND_STEP := 0.03     # holding trigger while drawing drops a point every 3 cm
 # Accuracy test references: things with a known true size. True sizes in mm.
@@ -1499,8 +1500,8 @@ func tool_hint(t: String, n: int) -> String:
 ## Area / Volume / Box draw snap down onto a surface within 8 cm. Snaps to existing points within 3 cm.
 ## Not holding grip: the new segment snaps to the nearest 45° from the last point (Tape / Area / Volume).
 func cursor_point(c: Ctrl, free_angle := false) -> Vector3:
-	if mode in ["walldraw", "ceildraw"]:
-		return floor_point(c)
+	if mode in ["walldraw", "ceildraw", "boxdraw"]:
+		return floor_point(c)     # v0.49: Box draw's dot sits on the floor too
 	var off := CURSOR_BOXDRAW if mode in ["boxdraw", "walldraw", "ceildraw"] else CURSOR_MEASURE
 	var p: Vector3 = c.o + c.d * off
 	if mode in ["area", "volume", "boxdraw", "walldraw", "ceildraw"]:
@@ -1510,7 +1511,7 @@ func cursor_point(c: Ctrl, free_angle := false) -> Vector3:
 	var sp = snap_point(p)
 	if sp != null and p.distance_to(sp) < TIP_SNAP:
 		return sp
-	if mode in ["tape", "area", "volume"] and pending.size() and not free_angle:
+	if mode in ["tape", "area", "volume", "cable", "path"] and pending.size() and not free_angle:
 		p = snap45(pending[-1], p, mode != "tape")
 	return p
 
@@ -1571,7 +1572,9 @@ func floor_point(c: Ctrl) -> Vector3:
 			v0.y = 0.0
 			if v0.length() < 0.001:
 				return p
-			var stp := PI / 4.0
+			if snap_angle <= 0.0:
+				return p
+			var stp := deg_to_rad(snap_angle)      # v0.49: Tools > Snap angle (was always 45°)
 			var yw := roundf(atan2(v0.x, v0.z) / stp) * stp
 			var dir := Vector3(sin(yw), 0.0, cos(yw))
 			var q := a0 + dir * v0.dot(dir)
@@ -1594,15 +1597,18 @@ func wall_ends() -> Array:
 	return out
 
 
-## Point b moved onto the nearest 45° direction from a (flat: stay at a's height).
+## Point b moved onto the nearest Snap-angle direction from a (flat: stay at a's height). v0.49: follows
+## Tools > Snap angle (was always 45°); Snap angle off = no snapping.
 func snap45(a: Vector3, b: Vector3, flat: bool) -> Vector3:
 	var v := b - a
 	if flat:
 		v.y = 0.0
+	if snap_angle <= 0.0:
+		return a + v
 	var l := v.length()
 	if l < 0.001:
 		return a
-	var step := PI / 4.0
+	var step := deg_to_rad(snap_angle)
 	var yaw := roundf(atan2(v.x, v.z) / step) * step
 	var h := Vector2(v.x, v.z).length()
 	var pitch := 0.0 if flat else roundf(atan2(v.y, h) / step) * step
@@ -2678,7 +2684,7 @@ func set_tool(t: String, announce := true) -> void:
 		"trace": "Trace: the dot 1 m out sits on the floor. Trigger each corner (or hold trigger and draw). Click the first point to close, then LIFT the controller to set the height and click. Grip = undo last point. Y / B > Free draw > Trace again turns it off.",
 		"walldraw": "Wall draw: the dot 1 m out sits on the floor and walls run straight (90° / 45°), snapping onto existing wall ends. Trigger at each corner (a wall goes up between clicks), click the first corner to close the room. Grip = undo the last wall. Stick up/down = wall height (now %s). Y / B > Free draw > Wall draw again turns it off." % L(wall_height),
 		"ceildraw": "Ceiling draw: the dot 1 m out sits on the floor and snaps onto wall ends. Trigger one corner, trigger the opposite corner: a flat ceiling panel appears on the floor. Then grab it (hold trigger), lift it overhead and let go: it stays exactly there. Ceiling-mount things stick under it. Grip = cancel.",
-		"boxdraw": "Box draw: the dot 1 m out snaps to the floor. Trigger at one corner, move to the opposite corner, squeeze grip and raise your hand for the height, let go to lock it, trigger to drop the box.",
+		"boxdraw": "Box draw: the dot 1 m out sits on the floor. Trigger at one corner, move to the opposite corner, squeeze grip and raise your hand for the height, let go to lock it, trigger to drop the box.",
 		"boxmake": "Box: tip on one corner, hold trigger, pull to the opposite corner, let go. (Or click, move, click.) Grip cancels. Y / B > Free draw > Box again turns it off.",
 		"edit": "Edit: point at a face, hold trigger and pull. The face moves along its axis; the opposite face stays put.",
 		"playermove": "Player move: left stick forward/back walks you, left/right turns you. Right stick up/down raises or lowers you, left/right slides you sideways. Tools > Reset position puts it back.",
@@ -4208,7 +4214,7 @@ func box_draw_trigger(c: Ctrl, _b: Dictionary) -> void:
 	tip_ctrl = c
 	last_ctrl = c
 	haptic(c, 0.4, 0.03)
-	var p := cursor_point(c)
+	var p := floor_point(c)      # v0.49: Box draw corners lock to the floor
 	if draft.get("kind", "") != "bd":
 		draft = {"kind": "bd", "a": Vector3(snap_grid(p.x), p.y, snap_grid(p.z)), "b": p, "h": 0.0, "phase": "foot"}
 		set_status("Box draw: move to the opposite corner. Squeeze grip for the height, trigger to drop it.")
@@ -4224,7 +4230,7 @@ func box_draw_trigger(c: Ctrl, _b: Dictionary) -> void:
 func box_draw_frame(c: Ctrl, b: Dictionary) -> void:
 	if draft.get("kind", "") != "bd" or c != tip_ctrl:
 		return
-	var p := cursor_point(c)
+	var p := floor_point(c)
 	var grip: bool = b.get("grip", false)
 	if grip and draft.phase != "height":
 		draft.phase = "height"
@@ -4581,6 +4587,9 @@ func update_make_preview() -> void:
 		var off := CURSOR_BOXDRAW if mode in ["boxdraw", "walldraw", "ceildraw", "trace"] else (CURSOR_MEASURE if mode in ["tape", "area", "volume"] else 0.0)
 		c.tip.position = Vector3(0, 0, -off)
 		c.tip.visible = (mode in TIP_MODES or off > 0.0) and c.node.get_is_active()
+		if mode in FLOOR_DRAW and c.node.is_inside_tree():
+			# v0.49: Box draw / Trace / Wall / Ceiling draw: the dot sits on the floor where the point really goes.
+			c.tip.global_position = content.to_global(floor_point(c))
 	if mode == "boxdraw":
 		box_draw_preview()
 		return
@@ -5777,7 +5786,7 @@ func tools_tab_items() -> Array:
 	for i in PALETTE.size():
 		if PALETTE[i].get("cat", "") == TOOLS_CAT:
 			out.append({"id": "obj:%d" % i, "label": PALETTE[i].label, "sub": "place it, write on it", "color": Color.WHITE})
-	for id in ["select", "scale", "edit", "playermove", "tape", "area", "volume", "cable"]:
+	for id in ["select", "scale", "edit", "playermove", "cable"]:
 		out.append({"id": "mode:" + id, "label": "Tape (point)" if id == "tape" else button_text(id), "sub": "pointer tool", "color": C_YELLOW if id in MEASURE_TOOLS else Color.WHITE, "active": id == mode})
 	for d in [["side:box", "boxdraw", "Box draw"], ["side:wall", "walldraw", "Wall draw"], ["side:ceil", "ceildraw", "Ceiling draw"], ["side:trace", "trace", "Trace"]]:
 		var on: bool = mode == d[1]
@@ -6337,34 +6346,76 @@ func eraser_down(c: Ctrl) -> void:
 	eraser_hold(c)
 
 
+## v0.49: touching a line erases the whole thing it belongs to: that stroke and every stroke that touches
+## or crosses it (a whole letter), on the same board or in the air. Undo brings it back.
 func eraser_hold(c: Ctrl) -> void:
 	var p := held_tip(c)
-	for st in strokes.duplicate():
+	var live := []
+	for st in strokes:
 		if st.board != null and not (st.board in shapes):
 			continue
-		var xf: Transform3D = st.board.node.transform if st.board != null else Transform3D.IDENTITY
-		var segs := []
-		var seg := []
-		var hit := false
-		for q in st.pts:
-			if (xf * q).distance_to(p) <= ERASER_R:
-				hit = true
-				if seg.size():
-					segs.append(seg)
-				seg = []
-			else:
-				seg.append(q)
-		if not hit:
-			continue
-		if seg.size():
-			segs.append(seg)
+		live.append(st)
+	var todo := []
+	for st in live:
+		if _stroke_dist(st, p) <= ERASER_R + st.w / 2.0:
+			todo.append(st)
+	if todo.is_empty():
+		return
+	var gone := todo.duplicate()
+	while not todo.is_empty():
+		var a = todo.pop_back()
+		for o in live:
+			if o in gone or o.board != a.board:
+				continue
+			if _strokes_touch(a, o):
+				gone.append(o)
+				todo.append(o)
+	for st in gone:
 		remove_stroke(st)
-		c.tool_state["changed"] = true
-		for sg in segs:
-			if sg.size() >= 2:
-				new_stroke(st.color, st.w, sg, st.board)
-	if c.tool_state.get("changed", false):
-		haptic(c, 0.15, 0.01)
+	c.tool_state["changed"] = true
+	haptic(c, 0.3, 0.03)
+
+
+const STROKE_JOIN := 0.015   # v0.49: strokes closer than 1.5 cm (plus their thickness) count as one drawing
+
+
+func _stroke_world(st) -> Array:
+	var xf: Transform3D = st.board.node.transform if st.board != null else Transform3D.IDENTITY
+	var out := []
+	for q in st.pts:
+		out.append(xf * q)
+	return out
+
+
+## Shortest distance from point p to a stroke's line (segments, not just its points).
+func _stroke_dist(st, p: Vector3) -> float:
+	var w := _stroke_world(st)
+	if w.size() == 1:
+		return w[0].distance_to(p)
+	var best := INF
+	for i in w.size() - 1:
+		best = minf(best, Geometry3D.get_closest_point_to_segment(p, w[i], w[i + 1]).distance_to(p))
+	return best
+
+
+func _strokes_touch(a, b) -> bool:
+	var lim: float = STROKE_JOIN + (a.w + b.w) / 2.0
+	var wa := _stroke_world(a)
+	var wb := _stroke_world(b)
+	var lo := Vector3(INF, INF, INF)
+	var hi := -lo
+	for q in wb:
+		lo = lo.min(q)
+		hi = hi.max(q)
+	var box := AABB(lo, hi - lo).grow(lim)
+	for q in wa:
+		if box.has_point(q) and _stroke_dist(b, q) <= lim:
+			return true
+	# Segments of a can cross b between a's points: check b's points against a too.
+	for q in wb:
+		if _stroke_dist(a, q) <= lim:
+			return true
+	return false
 
 
 func eraser_up(c: Ctrl) -> void:
