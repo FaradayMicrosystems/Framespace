@@ -314,7 +314,7 @@ func clean_room(d):
 		ss.append({"name": clean_name(s.get("name"), "Object"), "type": s.type, "dims": dims, "volume_m3": main.volume_of(s.type, dims),
 			"position": s.position, "quaternion": s.quaternion, "outline": clean_outline(s.get("outline")), "pinned": s.get("pinned", false) == true,
 			"hidden": s.get("hidden", false) == true, "orig_dims": od if od != null else dims})
-	var need := {"line": 2, "circle": 3, "rect": 3, "height": 1, "angle": 3, "path": 2, "cable": 2, "area": 3}
+	var need := {"line": 2, "circle": 3, "rect": 3, "height": 1, "angle": 3, "path": 2, "cable": 2, "ethernet": 2, "area": 3}
 	var ms := []
 	for m in (d.measurements if d.get("measurements") is Array else []):
 		if m is Dictionary and need.has(m.get("type")) and m.get("points") is Array and m.points.size() >= need[m.type] and m.points.all(func(p): return _nums(p, 3)):

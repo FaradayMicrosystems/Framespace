@@ -1,0 +1,689 @@
+extends Node
+## v0.53a Tool chest: the menus become a piece of furniture.
+## A 2 m x 600 mm wireframe cart with six labelled drawers. Click a handle to open / close a drawer, or grip the
+## handle and pull it in and out. Open drawers hold tiny wireframe minis: tap one to drop a full-size copy beside
+## the chest (tap again to stack another on top), or grab it and pull to take it straight into your hand.
+## The Tools drawer holds the held tools and the pointer modes. Grip the rails (or anywhere on the frame) to slide
+## the chest around; stick left / right while sliding turns it. Y / B calls it over to you.
+## It's not a room object: it never saves as one, exports, fit-checks or gets shot by the gun. Only where it stands
+## is kept with the room.
+
+const W := 2.0                  # length (across your front)
+const D := 0.6                  # depth
+const TOP := 1.07               # top of the chest
+const DRAWER_TOP := 1.03        # top of the top drawer
+const DRAWER_H := 0.13
+const DRAWERS := 6
+const PULL := 0.45              # a drawer slides out 45 cm
+const CELL := 0.11              # mini spacing
+const COLS := 17
+const ROWS := 4
+const MINI := 0.08              # biggest side of a mini
+const HAND_REACH := 0.09        # hand within 9 cm of a mini or handle
+const RAY_REACH := 0.035        # pointer within 3.5 cm of a handle line
+const PULL_OUT := 0.08          # holding a mini and moving the hand 8 cm takes it into your hand
+const TAP_MAX := 0.4
+const C_CHEST := Color("7fd4ff")
+const C_BADGE := Color("00e5ff")
+const C_HOVER := Color("ffe14d")
+
+# Which palette categories live in which drawer. Categories not listed go in the last objects drawer.
+const LAYOUT := [
+	{"label": "TOOLS", "kind": "tools"},
+	{"label": "PALLETS · CONTAINERS · VEHICLES", "cats": ["Pallets & boxes", "Containers & trailers", "Vehicles"]},
+	{"label": "STRUCTURES · WALL · CEILING", "cats": ["Structures", "Wall mount", "Ceiling mount"]},
+	{"label": "WORKSHOP", "cats": ["Workshop"]},
+	{"label": "POWER · KITCHEN · FURNITURE", "cats": ["Power", "Kitchen", "Furniture"]},
+	{"label": "CUSTOM", "kind": "custom"},
+]
+# Tools drawer: held tools first, then the pointer modes (a card each).
+const HELD := ["tape", "gun", "pen", "eraser", "square", "ethernet", "anderson"]
+const TOOL_NAMES := {"tape": "Tape measure", "gun": "Gun", "pen": "Pen", "eraser": "Eraser", "square": "Box draw (square)",
+	"ethernet": "Cable draw (free)", "anderson": "Cable draw (power)"}
+const MODES := [["select", "Hands"], ["scale", "Scale"], ["edit", "Edit"], ["playermove", "Player move"],
+	["walldraw", "Wall draw"], ["ceildraw", "Ceiling draw"], ["trace", "Trace"], ["boxmake", "Box (tip)"],
+	["circle", "Circle 3-pt"], ["rect", "Rect 3-pt"], ["height", "Height"], ["angle", "Angle 3-pt"],
+	["path", "Path"], ["area", "Area"], ["volume", "Volume"]]
+
+var m                           # main.gd
+var root: Node3D                # the chest, child of content; origin on the floor, +Z = front
+var drawers: Array = []         # [{node, ext, goal, items, page, minis: Node3D, label, sig}]
+var placed := false
+var stack_last := {}            # item key -> {shape, pos}: the next tap stacks on top of it
+var hover := {}                 # Ctrl -> {d, i} (drawer, item index) or {}
+
+
+func setup(main) -> void:
+	m = main
+	root = Node3D.new()
+	root.name = "ToolChest"
+	m.content.add_child(root)
+	var body := MeshInstance3D.new()
+	body.name = "Frame"
+	body.mesh = _frame_mesh()
+	body.material_override = m._unlit(C_CHEST)
+	root.add_child(body)
+	_badge()
+	for i in DRAWERS:
+		var n := Node3D.new()
+		n.name = "Drawer%d" % i
+		root.add_child(n)
+		var mi := MeshInstance3D.new()
+		mi.name = "Box"
+		mi.mesh = _drawer_mesh(i)
+		mi.material_override = m._unlit(C_CHEST)
+		n.add_child(mi)
+		var lbl := Label3D.new()
+		lbl.text = LAYOUT[i].label
+		lbl.font_size = 48
+		lbl.pixel_size = 0.0006
+		lbl.outline_size = 8
+		lbl.modulate = C_CHEST
+		lbl.outline_modulate = Color(0, 0, 0, 0.8)
+		lbl.position = Vector3(0, _y_mid(i) - 0.03, D / 2.0 + 0.003)
+		n.add_child(lbl)
+		var minis := Node3D.new()
+		minis.name = "Minis"
+		minis.visible = false
+		n.add_child(minis)
+		var tag := Label3D.new()      # name of the mini your hand is on
+		tag.name = "Tag"
+		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		tag.no_depth_test = true
+		tag.font_size = 40
+		tag.pixel_size = 0.0005
+		tag.outline_size = 10
+		tag.outline_modulate = Color(0, 0, 0, 0.9)
+		tag.modulate = C_HOVER
+		tag.visible = false
+		n.add_child(tag)
+		drawers.append({"node": n, "ext": 0.0, "goal": 0.0, "items": [], "page": 0, "minis": minis, "tag": tag, "sig": ""})
+	root.visible = false
+
+
+# ---------------------------------------------------------------- geometry
+func _y_top(i: int) -> float:
+	return DRAWER_TOP - i * DRAWER_H
+
+
+func _y_mid(i: int) -> float:
+	return _y_top(i) - DRAWER_H / 2.0
+
+
+func _floor_y(i: int) -> float:       # drawer floor, chest-local
+	return _y_top(i) - DRAWER_H + 0.012
+
+
+func _box(v: PackedVector3Array, c0: Vector3, h: Vector3) -> void:
+	for e in m._BOX_EDGES:
+		v.append_array([c0 + h * e[0], c0 + h * e[1]])
+
+
+func _frame_mesh() -> ArrayMesh:
+	var v := PackedVector3Array()
+	var hx := W / 2.0
+	var hz := D / 2.0
+	var bot := _y_top(DRAWERS - 1) - DRAWER_H
+	_box(v, Vector3(0, (bot + DRAWER_TOP) / 2.0, 0), Vector3(hx, (DRAWER_TOP - bot) / 2.0, hz))         # carcass
+	_box(v, Vector3(0, (DRAWER_TOP + TOP) / 2.0, 0), Vector3(hx + 0.02, (TOP - DRAWER_TOP) / 2.0, hz + 0.02))   # top
+	# Rails: along the top front and back on posts, and a U handle up each end.
+	for z in [hz + 0.04, -hz - 0.04]:
+		v.append_array([Vector3(-hx, TOP + 0.08, z), Vector3(hx, TOP + 0.08, z)])
+		for x in [-hx + 0.05, 0.0, hx - 0.05]:
+			v.append_array([Vector3(x, TOP, z * 0.93), Vector3(x, TOP + 0.08, z)])
+	for x in [-hx - 0.05, hx + 0.05]:
+		var s: float = signf(x)
+		for z in [-hz + 0.08, hz - 0.08]:
+			v.append_array([Vector3(x - s * 0.05, TOP - 0.15, z), Vector3(x, TOP - 0.15, z)])
+		v.append_array([Vector3(x, TOP - 0.15, -hz + 0.08), Vector3(x, TOP - 0.15, hz - 0.08)])
+	# Legs and castors.
+	for x in [-hx + 0.08, hx - 0.08]:
+		for z in [-hz + 0.08, hz - 0.08]:
+			v.append_array([Vector3(x, bot, z), Vector3(x, 0.12, z)])
+			m._circle_pts(v, func(a): return Vector3(x + cos(a) * 0.06, 0.06 + sin(a) * 0.06, z), 16)
+			v.append_array([Vector3(x - 0.03, 0.12, z), Vector3(x + 0.03, 0.12, z)])
+	return m._lines_mesh(v)
+
+
+## A drawer, drawn at ext = 0 (the node slides it out): front panel, handle bar, and its box behind.
+func _drawer_mesh(i: int) -> ArrayMesh:
+	var v := PackedVector3Array()
+	var yt := _y_top(i) - 0.006
+	var yb := _y_top(i) - DRAWER_H + 0.006
+	var hx := W / 2.0 - 0.025
+	var zf := D / 2.0
+	_box(v, Vector3(0, (yt + yb) / 2.0, zf), Vector3(hx, (yt - yb) / 2.0, 0.0))    # front panel (flat)
+	var hy := _handle_y(i)
+	_box(v, Vector3(0, hy, zf + 0.03), Vector3(0.6, 0.008, 0.008))                  # handle bar
+	for x in [-0.6, 0.6]:
+		v.append_array([Vector3(x, hy, zf), Vector3(x, hy, zf + 0.022)])
+	# Drawer box: sides and floor outline (shows when it's pulled out).
+	var fy := _floor_y(i) - 0.005
+	var zb := -D / 2.0 + 0.02
+	for x in [-hx, hx]:
+		v.append_array([Vector3(x, fy, zb), Vector3(x, fy, zf), Vector3(x, yt - 0.03, zb), Vector3(x, yt - 0.03, zf),
+			Vector3(x, fy, zb), Vector3(x, yt - 0.03, zb)])
+	v.append_array([Vector3(-hx, fy, zb), Vector3(hx, fy, zb), Vector3(-hx, yt - 0.03, zb), Vector3(hx, yt - 0.03, zb)])
+	return m._lines_mesh(v)
+
+
+func _handle_y(i: int) -> float:
+	return _y_top(i) - 0.035
+
+
+func _badge() -> void:
+	var b := Label3D.new()
+	b.name = "Badge"
+	b.text = "FRAMESPACE AR WORKSHOP"
+	b.font_size = 96
+	b.pixel_size = 0.0011
+	b.modulate = Color(0.0, 0.05, 0.06, 0.6)  # dark letters with a glowing cyan edge: wireframe lettering
+	b.outline_modulate = C_BADGE
+	b.outline_size = 8
+	b.double_sided = true
+	b.position = Vector3(0, TOP + 0.002, D / 2.0 - 0.12)
+	b.rotation = Vector3(-PI / 2.0 + 0.35, 0, 0)  # lies on the top, tipped up a little towards the front
+	root.add_child(b)
+	var frame := MeshInstance3D.new()
+	var v := PackedVector3Array()
+	_box(v, Vector3(0, TOP + 0.001, D / 2.0 - 0.12), Vector3(0.82, 0.0, 0.09))
+	frame.mesh = m._lines_mesh(v)
+	frame.material_override = m._unlit(C_BADGE)
+	root.add_child(frame)
+
+
+# ---------------------------------------------------------------- placement
+## Stand it on the floor `dist` in front of you, its front facing you.
+func place_in_front(dist := 1.2) -> void:
+	var b: Transform3D = m.body_xf()
+	var fwd: Vector3 = -b.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
+	var p: Vector3 = b.origin + fwd * (dist + D / 2.0)
+	p.y = 0.0
+	root.transform = Transform3D(Basis(Vector3.UP, atan2(fwd.x, fwd.z)), p)
+	root.visible = true
+	placed = true
+
+
+func summon() -> void:
+	place_in_front(0.55)
+	m.set_status("Tool chest: here. Click a handle to open a drawer.")
+
+
+func data() -> Dictionary:
+	var p := root.position
+	return {"pos": [p.x, p.y, p.z], "yaw": root.rotation.y}
+
+
+func load_data(d) -> void:
+	if d is Dictionary and d.has("pos"):
+		root.transform = Transform3D(Basis(Vector3.UP, float(d.get("yaw", 0.0))), m._v3(d.pos))
+		root.visible = true
+		placed = true
+	else:
+		place_in_front()
+	for dr in drawers:
+		dr.ext = 0.0
+		dr.goal = 0.0
+
+
+func local(p: Vector3) -> Vector3:     # content-local -> chest-local
+	return root.transform.affine_inverse() * p
+
+
+# ---------------------------------------------------------------- what's in the drawers
+func _item_key(it: Dictionary) -> String:
+	return "%s:%s" % [it.kind, it.id]
+
+
+func items_for(i: int) -> Array:
+	var out := []
+	var lay: Dictionary = LAYOUT[i]
+	match lay.get("kind", ""):
+		"tools":
+			for t in HELD:
+				out.append({"kind": "tool", "id": t, "label": TOOL_NAMES[t]})
+			for k in m.PALETTE.size():
+				if m.PALETTE[k].get("cat", "") == m.TOOLS_CAT and not m.PALETTE[k].get("outline", {}).get("tooltray", false):
+					out.append({"kind": "obj", "id": k, "label": m.PALETTE[k].label})
+			for md in MODES:
+				out.append({"kind": "mode", "id": md[0], "label": md[1]})
+		"custom":
+			for k in m.custom_objs.size():
+				out.append({"kind": "cus", "id": k, "label": m.custom_objs[k].label})
+		_:
+			var listed := []
+			for l in LAYOUT:
+				listed.append_array(l.get("cats", []))
+			var last_obj := LAYOUT.size() - 2
+			for k in m.PALETTE.size():
+				var cat: String = m.PALETTE[k].get("cat", "")
+				if cat == m.TOOLS_CAT:
+					continue
+				if cat in lay.cats or (i == last_obj and not (cat in listed)):
+					out.append({"kind": "obj", "id": k, "label": m.PALETTE[k].label})
+	return out
+
+
+func per_page() -> int:
+	return COLS * ROWS
+
+
+func pages(i: int) -> int:
+	return maxi(1, ceili(float(drawers[i].items.size()) / per_page()))
+
+
+func _sig(i: int) -> String:
+	if LAYOUT[i].get("kind", "") == "custom":
+		var s := ""
+		for o in m.custom_objs:
+			s += String(o.label) + "|"
+		return s
+	return "%d" % m.PALETTE.size()
+
+
+## Builds the minis of drawer i (its current page).
+func rebuild(i: int) -> void:
+	var dr: Dictionary = drawers[i]
+	dr.items = items_for(i)
+	dr.page = clampi(dr.page, 0, pages(i) - 1)
+	dr.sig = _sig(i)
+	for ch in dr.minis.get_children():
+		ch.queue_free()
+	var first: int = dr.page * per_page()
+	for k in range(first, mini(first + per_page(), dr.items.size())):
+		var it: Dictionary = dr.items[k]
+		var mi := MeshInstance3D.new()
+		mi.name = "M%d" % k
+		var mesh_scale := Vector3.ONE
+		match it.kind:
+			"tool":
+				mi.mesh = m._held_mesh("pen:" + m.pen_color if it.id == "pen" else it.id)
+				mi.material_override = m._unlit(m.PEN_COLORS[m.pen_color] if it.id == "pen" else m.held_color(it.id))
+				var big := 0.17 if it.id in ["ethernet", "anderson", "square"] else 0.15
+				mesh_scale = Vector3.ONE * (0.10 / big)
+				mi.rotation = Vector3(0, PI / 4.0, 0)
+			"mode":
+				var v := PackedVector3Array()
+				_box(v, Vector3.ZERO, Vector3(0.045, 0.0, 0.03))
+				mi.mesh = m._lines_mesh(v)
+				mi.material_override = m._unlit(m.C_YELLOW if it.id in m.MEASURE_TOOLS else Color.WHITE)
+				var l := Label3D.new()
+				l.text = it.label
+				l.font_size = 32
+				l.pixel_size = 0.0004
+				l.outline_size = 6
+				l.outline_modulate = Color(0, 0, 0, 0.8)
+				l.rotation = Vector3(-PI / 2.0, 0, 0)
+				l.position = Vector3(0, 0.002, 0)
+				mi.add_child(l)
+			_:
+				var p: Dictionary = m.PALETTE[it.id] if it.kind == "obj" else m.custom_objs[it.id]
+				var ol = p.get("outline")
+				var geo: bool = p.type == "box" and ol is Dictionary and not (ol.get("parts", []).is_empty() and ol.get("pts", []).is_empty() and ol.get("poly", []).is_empty() and ol.get("mesh", {}).is_empty())
+				mi.mesh = m.outline_mesh(ol) if geo else m.unit_wire[p.type]
+				mi.material_override = m._unlit(m.COLORS.get(p.type, C_CHEST))
+				var sc: Vector3 = m.scale_of(p.type, p.dims)
+				mesh_scale = sc * (MINI / maxf(maxf(sc.x, maxf(sc.y, sc.z)), 0.001))
+		mi.scale = mesh_scale
+		var cp := cell_pos(i, k - first)
+		var lift := 0.0
+		if it.kind == "obj" or it.kind == "cus":
+			lift = mesh_scale.y / 2.0
+		elif it.kind == "tool":
+			lift = 0.02
+		mi.position = cp + Vector3(0, lift, 0)
+		mi.set_meta("item", k)
+		dr.minis.add_child(mi)
+	_refresh_tools(i)
+
+
+## Where slot n of drawer i sits, in drawer-node space (chest-local, before sliding).
+func cell_pos(i: int, n: int) -> Vector3:
+	var col := n % COLS
+	var row := n / COLS
+	return Vector3(-CELL * (COLS - 1) / 2.0 + col * CELL, _floor_y(i), D / 2.0 - 0.06 - row * CELL)
+
+
+## Tools in a hand vanish from the drawer; the pen mini takes the pen's colour; the active mode card lights up.
+func _refresh_tools(i: int) -> void:
+	if LAYOUT[i].get("kind", "") != "tools":
+		return
+	var dr: Dictionary = drawers[i]
+	for mi in dr.minis.get_children():
+		var it: Dictionary = dr.items[int(mi.get_meta("item"))]
+		if it.kind == "tool":
+			mi.visible = not m.tool_in_hand(it.id)
+			if it.id == "pen":
+				mi.material_override = m._unlit(m.PEN_COLORS[m.pen_color])
+		elif it.kind == "mode":
+			var on: bool = m.mode == it.id
+			mi.material_override = m._unlit(C_HOVER if on else (m.C_YELLOW if it.id in m.MEASURE_TOOLS else Color.WHITE))
+
+
+# ---------------------------------------------------------------- drawers
+func open_drawer(i: int, on: bool) -> void:
+	for k in DRAWERS:
+		if k != i and on:
+			drawers[k].goal = 0.0       # one open at a time, so the minis are never under another drawer
+	drawers[i].goal = PULL if on else 0.0
+	if on and (drawers[i].sig != _sig(i) or drawers[i].minis.get_child_count() == 0):
+		rebuild(i)
+
+
+func is_open(i: int) -> bool:
+	return drawers[i].ext > PULL * 0.6
+
+
+func open_index() -> int:
+	for i in DRAWERS:
+		if is_open(i):
+			return i
+	return -1
+
+
+func update(dt: float) -> void:
+	if not root.visible:
+		return
+	var t := 1.0 - exp(-14.0 * dt)
+	for i in DRAWERS:
+		var dr: Dictionary = drawers[i]
+		var dragged := false
+		for c in m.ctrls:
+			if c.drag != null and c.drag.get("type", "") == "drawer" and int(c.drag.i) == i:
+				dragged = true
+		if not dragged:
+			dr.ext = lerpf(dr.ext, dr.goal, t) if absf(dr.ext - dr.goal) > 0.0005 else dr.goal
+		dr.node.position = Vector3(0, 0, dr.ext)
+		dr.minis.visible = dr.ext > 0.12
+		if dr.minis.visible and dr.sig != _sig(i):
+			rebuild(i)
+		if dr.minis.visible:
+			_refresh_tools(i)
+	_show_hover()
+
+
+# ---------------------------------------------------------------- hands
+## Drawer + item index under this hand (or where it points into an open drawer), or {}.
+func find_item(c) -> Dictionary:
+	var i := open_index()
+	if i < 0:
+		return {}
+	var dr: Dictionary = drawers[i]
+	var lp := local(c.o) - Vector3(0, 0, dr.ext)
+	var best := -1
+	var best_d := HAND_REACH
+	for mi in dr.minis.get_children():
+		if not mi.visible:
+			continue
+		var d: float = lp.distance_to(mi.position)
+		if d < best_d:
+			best_d = d
+			best = int(mi.get_meta("item"))
+	if best >= 0:
+		return {"d": i, "i": best, "hand": true}
+	# Pointing into the drawer: where the ray crosses the minis' level.
+	var lo := local(c.o)
+	var ld: Vector3 = root.transform.basis.inverse() * c.d
+	var y := _floor_y(i) + 0.04
+	if absf(ld.y) < 0.05:
+		return {}
+	var tt := (y - lo.y) / ld.y
+	if tt <= 0.0 or tt > 1.6:
+		return {}
+	var hit := lo + ld * tt - Vector3(0, 0, dr.ext)
+	best_d = CELL * 0.55
+	for mi in dr.minis.get_children():
+		if not mi.visible:
+			continue
+		var d2: float = Vector2(hit.x - mi.position.x, hit.z - mi.position.z).length()
+		if d2 < best_d:
+			best_d = d2
+			best = int(mi.get_meta("item"))
+	return {"d": i, "i": best, "hand": false} if best >= 0 else {}
+
+
+## Index of the drawer whose handle this hand touches or points at, or -1.
+func find_handle(c, hand_only := false) -> int:
+	var lo := local(c.o)
+	var ld: Vector3 = (root.transform.basis.inverse() * c.d).normalized()
+	var best := -1
+	var best_d := INF
+	for i in DRAWERS:
+		var ext: float = drawers[i].ext
+		var a := Vector3(-0.6, _handle_y(i), D / 2.0 + 0.03 + ext)
+		var b := Vector3(0.6, _handle_y(i), D / 2.0 + 0.03 + ext)
+		var dh := Geometry3D.get_closest_point_to_segment(lo, a, b).distance_to(lo)
+		if dh < HAND_REACH and dh < best_d:
+			best_d = dh
+			best = i
+	if best >= 0 or hand_only:
+		return best
+	for i in DRAWERS:
+		var ext2: float = drawers[i].ext
+		var a2 := Vector3(-0.6, _handle_y(i), D / 2.0 + 0.03 + ext2)
+		var b2 := Vector3(0.6, _handle_y(i), D / 2.0 + 0.03 + ext2)
+		var seg := Geometry3D.get_closest_points_between_segments(lo, lo + ld * 2.5, a2, b2)
+		var dr2: float = seg[0].distance_to(seg[1])
+		if dr2 < RAY_REACH and dr2 < best_d:
+			best_d = dr2
+			best = i
+	return best
+
+
+## Hand on the chest itself: inside its frame (+8 cm, rails included), or the pointer on a top rail.
+func on_frame(c) -> bool:
+	var lp := local(c.o)
+	var inside := absf(lp.x) < W / 2.0 + 0.13 and absf(lp.z) < D / 2.0 + 0.10 and lp.y > 0.0 and lp.y < TOP + 0.16
+	if inside:
+		return true
+	var ld: Vector3 = (root.transform.basis.inverse() * c.d).normalized()
+	for z in [D / 2.0 + 0.04, -D / 2.0 - 0.04]:
+		var seg := Geometry3D.get_closest_points_between_segments(lp, lp + ld * 2.5, Vector3(-W / 2.0, TOP + 0.08, z), Vector3(W / 2.0, TOP + 0.08, z))
+		if seg[0].distance_to(seg[1]) < RAY_REACH:
+			return true
+	return false
+
+
+## Hand over the open Tools drawer (to put a tool back).
+func over_tools(c) -> bool:
+	var i := open_index()
+	if i < 0 or LAYOUT[i].get("kind", "") != "tools":
+		return false
+	var lp := local(c.o) - Vector3(0, 0, drawers[i].ext)
+	return absf(lp.x) < W / 2.0 and lp.z > -D / 2.0 and lp.z < D / 2.0 + 0.05 and lp.y > _floor_y(i) - 0.05 and lp.y < _floor_y(i) + 0.30
+
+
+func trigger_down(c) -> bool:
+	if not root.visible:
+		return false
+	var hit := find_item(c)
+	# A tool in your hand: the chest only takes hand-close actions (so the gun still fires past it).
+	if c.tool != "":
+		if not hit.is_empty() and hit.hand:
+			var it: Dictionary = drawers[hit.d].items[hit.i]
+			if it.kind == "tool" and not m.tool_in_hand(it.id):
+				m.equip(c, it.id)
+				_after_equip(c)
+				return true
+		if over_tools(c):
+			_put_back(c)
+			return true
+		var hh := find_handle(c, true)
+		if hh >= 0:
+			open_drawer(hh, drawers[hh].goal < PULL * 0.5)
+			m.haptic(c, 0.3, 0.02)
+			return true
+		return false
+	if not hit.is_empty():
+		var it2: Dictionary = drawers[hit.d].items[hit.i]
+		match it2.kind:
+			"tool":
+				if m.tool_in_hand(it2.id):
+					return true
+				m.equip(c, it2.id)
+				_after_equip(c)
+			"mode":
+				m.unequip(c, false)
+				if m.mode == it2.id or it2.id == "select":
+					m.set_tool("select", false)
+					m.set_status("Hands: grab and move. Trigger picks up, grip slides.")
+				else:
+					m.set_tool(it2.id)
+				m.haptic(c, 0.4, 0.03)
+			_:
+				c.set_meta("chest_press", {"d": hit.d, "i": hit.i, "t0": Time.get_ticks_msec() / 1000.0, "p0": c.o})
+				m.haptic(c, 0.25, 0.02)
+		return true
+	var h := find_handle(c)
+	if h >= 0:
+		var want: bool = drawers[h].goal < PULL * 0.5
+		open_drawer(h, want)
+		m.haptic(c, 0.35, 0.025)
+		m.set_status(("%s drawer open. Tap a mini for one beside the chest (tap again to stack), or grab it and pull to take it in your hand." % LAYOUT[h].label.capitalize()) if want else "Drawer closed.")
+		return true
+	return false
+
+
+func _after_equip(c) -> void:
+	m.haptic(c, 0.5, 0.04)
+
+
+func _put_back(c) -> void:
+	var was: String = m.held_name(c.tool)
+	m.unequip(c, false)
+	m.set_status("Put the %s back in the chest." % was)
+	m.haptic(c, 0.4, 0.03)
+
+
+func trigger_up(c) -> void:
+	if not c.has_meta("chest_press"):
+		return
+	var pr: Dictionary = c.get_meta("chest_press")
+	c.remove_meta("chest_press")
+	if Time.get_ticks_msec() / 1000.0 - float(pr.t0) <= TAP_MAX and c.o.distance_to(pr.p0) < PULL_OUT:
+		add_to_stack(pr.d, pr.i, c)
+
+
+## Called every frame per hand: a held mini that's pulled away comes out full size in your hand.
+func frame(c, _dt: float) -> void:
+	if not root.visible:
+		return
+	if c.has_meta("chest_press"):
+		var pr: Dictionary = c.get_meta("chest_press")
+		if not c.btn.get("trigger", false):
+			c.remove_meta("chest_press")
+		elif c.o.distance_to(pr.p0) >= PULL_OUT:
+			c.remove_meta("chest_press")
+			take_into_hand(pr.d, pr.i, c)
+	# Stick left / right with a hand on an open drawer flips its page (when it has more than one).
+	var i := open_index()
+	if i >= 0 and pages(i) > 1 and c.drag == null and c.tool == "" and not find_item(c).is_empty():
+		var sx: float = c.btn.get("sx", 0.0)
+		if absf(sx) < 0.3:
+			c.set_meta("chest_flick", false)
+		elif not c.get_meta("chest_flick", false) and absf(sx) > 0.7:
+			c.set_meta("chest_flick", true)
+			drawers[i].page = posmod(int(drawers[i].page) + (1 if sx > 0 else -1), pages(i))
+			rebuild(i)
+			m.set_status("Page %d of %d." % [drawers[i].page + 1, pages(i)])
+	hover[c] = find_item(c)
+
+
+func _item_dict(d: int, i: int) -> Dictionary:
+	var it: Dictionary = drawers[d].items[i]
+	return m.PALETTE[it.id] if it.kind == "obj" else m.custom_objs[it.id]
+
+
+## Tap: a full-size one beside the chest's right end. Tap the same mini again and the next goes on top of it.
+func add_to_stack(d: int, i: int, c = null):
+	var it: Dictionary = drawers[d].items[i]
+	var p := _item_dict(d, i)
+	var key := _item_key(it)
+	var sz: Vector3 = m.scale_of(p.type, p.dims)
+	var pos: Vector3
+	var last = stack_last.get(key)
+	if last != null and last.shape in m.shapes and last.shape.node.position.distance_to(last.pos) < 0.01:
+		pos = last.shape.node.position + Vector3(0, m.half_height(last.shape) + 0.002, 0)
+	else:
+		pos = root.transform * Vector3(W / 2.0 + 0.25 + maxf(sz.x, sz.z) / 2.0, 0.0, 0.1)
+		pos.y = 0.0
+	var keep = m.last_ctrl
+	m.last_ctrl = null                  # land on the floor / stack, not where some pointer is
+	var s = m.spawn_item(p, null, m.content.to_global(pos))
+	m.last_ctrl = keep
+	if s == null:
+		return null
+	stack_last[key] = {"shape": s, "pos": s.node.position}
+	if c != null:
+		m.haptic(c, 0.4, 0.03)
+	m.set_status("%s beside the chest. Tap again to stack another; grab the bottom one to carry the stack." % s.name)
+	return s
+
+
+## Grab and pull: it pops out full size on the end of your hand.
+func take_into_hand(d: int, i: int, c):
+	var p := _item_dict(d, i)
+	var sz: Vector3 = m.scale_of(p.type, p.dims)
+	var reach := 0.15 + maxf(sz.x, sz.z) / 2.0
+	var s = m.spawn_item(p, c, m.content.to_global(c.o + c.d * reach))
+	return s
+
+
+func grip_down(c) -> bool:
+	if not root.visible:
+		return false
+	if c.tool != "" and over_tools(c):
+		_put_back(c)
+		return true
+	var h := find_handle(c, true)
+	if h >= 0:
+		c.drag = {"type": "drawer", "release": "grip", "i": h, "ext0": drawers[h].ext, "z0": local(c.o).z}
+		for k in DRAWERS:
+			if k != h:
+				drawers[k].goal = 0.0
+		if drawers[h].sig != _sig(h) or drawers[h].minis.get_child_count() == 0:
+			rebuild(h)
+		m.haptic(c, 0.3, 0.02)
+		return true
+	if c.tool == "" and on_frame(c):
+		c.drag = {"type": "chest", "release": "grip", "h0": c.o, "p0": root.position, "yaw": root.rotation.y}
+		m.haptic(c, 0.35, 0.03)
+		m.set_status("Sliding the tool chest. Stick left / right turns it.")
+		return true
+	return false
+
+
+func update_drag(c, dr: Dictionary, dt: float) -> void:
+	match dr.type:
+		"drawer":
+			var e := clampf(float(dr.ext0) + local(c.o).z - float(dr.z0), 0.0, PULL)
+			var di: int = dr.i
+			drawers[di].ext = e
+			drawers[di].goal = e
+		"chest":
+			var dv: Vector3 = c.o - dr.h0
+			var sx: float = c.btn.get("sx", 0.0)
+			if absf(sx) > 0.2:
+				dr.yaw = float(dr.yaw) - sx * deg_to_rad(m.ROT_SPEED) * 0.5 * dt
+			root.transform = Transform3D(Basis(Vector3.UP, float(dr.yaw)), Vector3(dr.p0.x + dv.x, 0.0, dr.p0.z + dv.z))
+
+
+func _show_hover() -> void:
+	var shown := {}
+	for c in m.ctrls:
+		var hv: Dictionary = hover.get(c, {})
+		if hv.is_empty():
+			continue
+		var dr: Dictionary = drawers[hv.d]
+		var mi = dr.minis.get_node_or_null("M%d" % hv.i)
+		if mi == null:
+			continue
+		dr.tag.text = dr.items[hv.i].label
+		dr.tag.position = mi.position + Vector3(0, 0.11, 0)
+		dr.tag.visible = true
+		shown[hv.d] = true
+	for i in DRAWERS:
+		if not shown.has(i):
+			drawers[i].tag.visible = false
