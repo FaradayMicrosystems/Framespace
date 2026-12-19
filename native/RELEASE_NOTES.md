@@ -1,37 +1,28 @@
-# Framespace 0.45 (Quest 3)
+# Framespace 0.46 (Quest 3)
 
 **Install:** sideload `framespace.apk` over the version you have. Your rooms are kept.
 
-**New: Share to phone.** Left ≡ button > **Share to phone**.
+Five fixes from your list.
 
-- **Send this room:** opens the room on your phone, in Framespace Showcase.
-- **Code:** type it into Showcase once to link your phone.
-- **Rooms from the phone** arrive as a new room ending in "(phone)". Nothing on the headset is overwritten.
-- **Objects boxed on the phone** arrive in Y / B > Custom.
-- Works on your own Wi-Fi only. It's off until you turn it on.
+1. **Structures have floors.** The storage shed, gazebos, carport and both site shelters now have a real floor. Things dropped inside land on the structure's floor, even when it's up on a deck or a trailer.
+2. **The floor moves with the room.** In Player move, when you shift or lift the room, its floor goes with it. Things you drop land on the room's floor, not the real one under your feet. Real tables and walls from Space Setup are ignored until you press Tools > Reset position.
+3. **Pin / Unpin picks the right thing.** X / A acts on what your pointer actually touches first. Standing inside a shed or container, it no longer always grabs the structure. Pointing at nothing inside one still gets the structure.
+4. **Player move sticks swapped.**
+   - Left stick: forward / back walks you, left / right turns you.
+   - Right stick: up / down raises or lowers you, left / right slides you sideways.
+5. **Tools menu (stick click):**
+   - **Box draw** is now in it.
+   - **Hold and let go to pick:** hold the stick click, point at a tool with the same hand, let go. That tool is picked and the menu closes. Let go over nothing and it just closes. A quick click still leaves the menu open, as before.
+   - Tools menu only. **X / A no longer picks on release:** hold or tap, it stays open and you pull the trigger to pick. Y / B is unchanged (trigger to pick).
 
-## Also in this version (0.44 was never published)
-
-**New: Tools you hold.** Y / B opens the objects menu, and its sidebar now starts with two tabs, **Tools** and **Custom**. Pick a tool and it goes in the hand you picked it with. **Stick click puts it away.**
-
-- **Tape measure:** a wireframe tape. The hook sits 10 cm out and catches corners, edges and surfaces. Trigger hooks it, pull the tape out (the length shows live on the blade), trigger again (or let go after a pull) to pin it. Pinned measurements save with the room. Grip retracts.
-- **Cut gun:** aim at an object, trigger: it goes into the gun (a small copy sits on top so you know what's loaded). Trigger again where it should go. Grip puts it back where it was.
-- **Copy gun:** trigger loads a copy; every trigger after that fires another copy where you aim. Grip empties it.
-- **Pens: green, red, light blue, white, grey.** Hold trigger and a thick line trails from the tip and stays in the air. Stick up / down = thickness (3 to 30 mm). Drawings save with the room. Undo takes back the last stroke.
-- **Eraser:** hold trigger and rub through drawings (3 cm around the tip). Undo brings them back.
-- **Whiteboard** (1800 x 1200 mobile board, in the Tools tab): with a pen within 10 cm of either face, the stroke snaps flat onto the board, and moves with it.
-- **Tools tab** also holds everything from the stick-click Tools menu (Rotate/Move, Scale, Edit, Player move, Tape (point), Area, Volume, Cable run, Grid, Snap angle, Reset position, Show hidden) plus Box draw, Wall draw, Ceiling draw and Trace. The stick-click Tools menu still works when your hand is empty.
-- **Custom tab:** Save selected, Delete, Rename, then your saved objects. (The separate Free draw and Trace categories and the old Custom... and Save selected buttons are gone.)
-- Clear all also clears drawings (Undo brings them back).
-
-Everything from v0.43 is still in.
+Everything from v0.45 is still in.
 
 ## Test on the headset
-1. Y / B: does the sidebar start with Tools, then Custom?
-2. Tools > Green pen: draw a loop in the air. Thick, green, stays put? Stick up/down: thicker / thinner?
-3. Try every pen colour, then the Eraser through the middle of a line: does it cut it in two?
-4. Tools > Whiteboard, then write on it with a pen held close (within 10 cm). Does the writing go flat onto the board? Move the board: does the writing go with it?
-5. Close and reopen the app: are your drawings and the board writing still there?
-6. Tape measure: hook a table corner, pull to another corner, trigger. Does the hook catch the corner? Is the length right (check against a real tape)?
-7. Cut gun on a pallet, fire it somewhere else. Copy gun: load, fire 3 copies.
-8. Stick click with each tool: does it go away?
+1. Put a storage shed down, walk in, drop a pallet inside. Does it land on the shed floor?
+2. Player move: lift yourself about 1 m with the right stick, then drop a box. Does it land on the room's floor (which went down with the room), not the real floor?
+3. Inside the shed, point at a pallet and press X / A. Does the menu say the pallet's name? Pin it, then unpin it. Then point at the shed wall: does it say the shed?
+4. Player move: left stick forward and back, then left and right (turn). Right stick up and down, then left and right (slide). Do they feel natural?
+5. Hold stick click, point at Box draw, let go. Is Box draw picked and the menu closed? Quick-click stick: does the menu stay open?
+6. Hold X, point at Duplicate, let go: nothing should happen. Pull the trigger on it: does it duplicate?
+
+**Feedback I need:** pass or fail for each step, and for any fail, what you saw instead.
