@@ -38,9 +38,9 @@ const LAYOUT := [
 	{"label": "CUSTOM", "kind": "custom"},
 ]
 # Tools drawer: held tools first, then the pointer modes (a card each).
-const HELD := ["tape", "gun", "pen", "eraser", "square", "ethernet", "anderson"]
+const HELD := ["tape", "gun", "pen", "eraser", "square", "ethernet", "anderson", "m1911"]
 const TOOL_NAMES := {"tape": "Tape measure", "gun": "Gun", "pen": "Pen", "eraser": "Eraser", "square": "Box draw (square)",
-	"ethernet": "Cable draw (free)", "anderson": "Cable draw (power)"}
+	"ethernet": "Cable draw (free)", "anderson": "Cable draw (power)", "m1911": "1911"}
 const MODES := [["select", "Hands"], ["scale", "Scale"], ["edit", "Edit"], ["playermove", "Player move"],
 	["walldraw", "Wall draw"], ["ceildraw", "Ceiling draw"], ["trace", "Trace"], ["boxmake", "Box (tip)"],
 	["circle", "Circle 3-pt"], ["rect", "Rect 3-pt"], ["height", "Height"], ["angle", "Angle 3-pt"],

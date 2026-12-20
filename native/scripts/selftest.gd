@@ -1719,7 +1719,7 @@ func run(m) -> void:
 	check("...every object in objects.csv is in a drawer (159)", q53_n_objs == main.PALETTE.size(), str(q53_n_objs))
 	check("...no tool trays anywhere (the chest replaces them)", not main.PALETTE.any(func(pp): return pp.get("outline", {}).get("tooltray", false)))
 	var q53_tools_items: Array = q53_ch.items_for(0)
-	check("...Tools drawer: 7 held tools and the 2 whiteboards (0.53.1: the mode squares moved to the back strip)", q53_tools_items.size() == 9 and q53_tools_items.filter(func(it): return it.kind == "tool").size() == 7 and q53_tools_items.filter(func(it): return it.kind == "mode").is_empty(), str(q53_tools_items.size()))
+	check("...Tools drawer: 8 held tools (0.55.0: + the 1911) and the 2 whiteboards (0.53.1: the mode squares moved to the back strip)", q53_tools_items.size() == 10 and q53_tools_items.filter(func(it): return it.kind == "tool").size() == 8 and q53_tools_items.filter(func(it): return it.kind == "mode").is_empty(), str(q53_tools_items.size()))
 	check("0.53.1: a strip along the back of the top holds 16 mode squares (Hands ... Drop)", q53_ch.strip_btns.size() == 16 and q53_ch.MODES[0][0] == "select" and q53_ch.MODES[-1][0] == "drop" and q53_ch.strip.position.z < 0.0)
 	var q531_badge: Label3D = q53_ch.root.get_node("Badge")
 	check("0.53.1: badge lettering smaller and spaced out", q531_badge.pixel_size < 0.0011 and q531_badge.text.contains("F R A M E"))
@@ -1741,7 +1741,7 @@ func run(m) -> void:
 	q531_pull.call(0, 0.5)
 	check("...grip the handle and pull: it opens", q53_ch.drawers[0].goal > 0.4)
 	q53_settle_ch.call()
-	check("...it slides out 45 cm and shows its minis", absf(q53_ch.drawers[0].ext - 0.45) < 0.002 and q53_ch.drawers[0].minis.visible and q53_ch.drawers[0].minis.get_child_count() == 10 and q53_ch.drawers[0].minis.get_node("ResetTools") != null)
+	check("...it slides out 45 cm and shows its minis", absf(q53_ch.drawers[0].ext - 0.45) < 0.002 and q53_ch.drawers[0].minis.visible and q53_ch.drawers[0].minis.get_child_count() == 11 and q53_ch.drawers[0].minis.get_node("ResetTools") != null)
 	var q53_mini_at := func(di: int, idx: int) -> Vector3:
 		var mi = q53_ch.drawers[di].minis.get_node("M%d" % idx)
 		return q53_ch.root.transform * (mi.position + Vector3(0, 0, q53_ch.drawers[di].ext))
@@ -1871,6 +1871,37 @@ func run(m) -> void:
 	for dd in q53_ch.drawers:
 		dd.goal = 0.0
 	q53_settle_ch.call()
+	# 0.55.0: wireframe 1911 in the Tools drawer.
+	check("0.55.0: the 1911 is in the Tools drawer", "m1911" in q53_ch.HELD and q53_ch.TOOL_NAMES.has("m1911"))
+	main.equip(q53_hk, "m1911")
+	var g11 = q53_hk.tool_mesh
+	var g11_lb = g11.get_node_or_null("Slide/Engraving")
+	check("...in your hand: frame, moving slide and magazine", q53_hk.tool == "m1911" and g11.get_node_or_null("Slide") != null and g11.get_node_or_null("Mag") != null)
+	check("...cursive 'Customer Service Representative' engraved on the slide's side", g11_lb != null and g11_lb.text == "Customer Service Representative" and g11_lb.font != null and g11_lb.font.resource_path.ends_with("GreatVibes-Regular.ttf"))
+	check("...starts loaded: 7 in the mag + 1 in the chamber", main.m1911_left(q53_hk) == 8)
+	q53_hk.target = null
+	for _k in 8:
+		main.held_trigger_down(q53_hk)
+	check("...eight shots empty it and the slide locks back", main.m1911_left(q53_hk) == 0 and is_equal_approx(g11.get_node("Slide").position.z, main.M1911_SLIDE_BACK))
+	main.held_trigger_down(q53_hk)
+	check("...a ninth pull just clicks", main.m1911_left(q53_hk) == 0)
+	main.held_grip_down(q53_hk)
+	check("...stick click reloads from locked: fresh mag, slide drops, 7 ready", main.m1911_left(q53_hk) == 7 and is_zero_approx(g11.get_node("Slide").position.z))
+	main.held_trigger_down(q53_hk)
+	main.held_grip_down(q53_hk)
+	check("...a tactical reload (not empty) gives 7 + 1", main.m1911_left(q53_hk) == 8)
+	main.park_tool(q53_hk)
+	check("...let go: it floats, whole pistol drawn", main.tool_out("m1911") and q53_hk.tool == "")
+	main.reset_tools()
+	# 0.55.0: a saved Fix floor offset is not reloaded (a stale one lifted everything 30-50 cm).
+	var ff0: float = main.floor_offset
+	main.floor_offset = 0.4
+	main.save_settings()
+	main.load_settings()
+	check("0.55.0: a stale saved Fix floor is ignored at start: the headset's own floor is used", is_zero_approx(main.floor_offset) and is_zero_approx(main.origin.position.y), str(main.floor_offset))
+	main.floor_offset = ff0
+	main.origin.position.y = ff0
+	main.save_settings()
 	# Carpenter's square: box draw, aimed at the floor.
 	main.equip(q53_hk, "square")
 	check("v0.53a carpenter's square: in your hand it draws outlines on the floor (corners, close, lift for height)", q53_hk.tool == "square" and main.mode == "trace")
