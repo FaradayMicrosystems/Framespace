@@ -1,4 +1,20 @@
-# Framespace 0.54.1 (Quest 3): bug fixes
+# Framespace 0.54.2 (Quest 3): bug fix
+
+**Install:** sideload `framespace.apk` over the version you have. Your rooms are kept.
+
+- **Workshop cart sits on the floor:** the tool chest now stands on the same floor as everything else, castors down. Before, after Fix floor (or Player move) it floated or sank by the floor shift. It now follows the floor when called over, slid, turned, loaded, and every frame.
+
+## Test on the headset
+1. Fix floor with a controller lying on the floor.
+2. Y / B to call the cart, then grip the rails and slide it about.
+
+**Feedback I need:** do the castors touch the floor? If not, too high or too low, and roughly how many cm.
+
+---
+
+Everything from 0.54.1 is below.
+
+## 0.54.1
 
 **Install:** sideload `framespace.apk` over the version you have. Your rooms are kept.
 
