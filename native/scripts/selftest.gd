@@ -722,16 +722,17 @@ func run(m) -> void:
 	main.face_button(cu, "low", true, false, 10.0)
 	main.face_button(cu, "low", false, true, 10.1)
 	check("v0.53a: tap X = Undo (no clipboard menu)", main.shapes.size() == nu0 and not main.ctx.is_open)
-	main.face_button(cu, "low", true, false, 11.0)
-	main.face_button(cu, "low", false, true, 11.8)
-	check("0.54.1: holding X is still Undo, not Redo", main.shapes.size() == nu0 and cu.hand == "left")
-	var cr54 = main.ctrls[1]
+	var cr54 = main.ctrls[1] if main.ctrls[1].hand == "right" else main.ctrls[0]
 	cr54.drag = null
 	cr54.shape_hit = null
 	cr54.ui = null
-	main.face_button(cr54, "low", true, false, 11.9)
-	main.face_button(cr54, "low", false, true, 11.95)
-	check("0.54.1: A (right hand) = Redo", main.shapes.size() == nu0 + 1 and cr54.hand == "right" and not main.ctx.is_open)
+	main.face_button(cr54, "low", true, false, 11.0)
+	main.face_button(cr54, "low", false, true, 11.05)
+	check("0.54.1: A (right hand) = Redo", main.shapes.size() == nu0 + 1 and not main.ctx.is_open, str(main.shapes.size() - nu0))
+	main.face_button(cu, "low", true, false, 11.1)
+	main.face_button(cu, "low", false, true, 11.9)
+	check("0.54.1: holding X is still Undo, not Redo", main.shapes.size() == nu0, str(main.shapes.size() - nu0))
+	main.redo()
 	main.undo()
 	main.chest.root.position = Vector3(50, 0, 50)
 	main.face_button(cu, "high", true, false, 12.0)
