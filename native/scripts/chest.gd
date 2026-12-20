@@ -300,7 +300,7 @@ func place_in_front(dist := 1.2) -> void:
 	fwd.y = 0.0
 	fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
 	var p: Vector3 = b.origin + fwd * (dist + D / 2.0)
-	p.y = 0.0
+	p.y = m.floor_y_at(p.x, p.z)   # 0.54.2: the castors stand on the real floor (Fix floor / Player move), not content y = 0
 	root.transform = Transform3D(Basis(Vector3.UP, atan2(-fwd.x, -fwd.z)), p)   # 0.53.1: +Z (drawers) faces back at you
 	root.visible = true
 	placed = true
@@ -319,6 +319,7 @@ func data() -> Dictionary:
 func load_data(d) -> void:
 	if d is Dictionary and d.has("pos"):
 		root.transform = Transform3D(Basis(Vector3.UP, float(d.get("yaw", 0.0))), m._v3(d.pos))
+		stick_to_floor()
 		root.visible = true
 		placed = true
 	else:
@@ -501,9 +502,15 @@ func open_index() -> int:
 	return -1
 
 
+## 0.54.2: castors on the floor everyone else lands on (follows Fix floor and Player move).
+func stick_to_floor() -> void:
+	root.position.y = m.floor_y_at(root.position.x, root.position.z)
+
+
 func update(dt: float) -> void:
 	if not root.visible:
 		return
+	stick_to_floor()
 	_refresh_strip()
 	if not m.ctrls.any(func(k): return k.drag != null and k.drag.get("type", "") == "chest"):
 		pair = {}
@@ -758,7 +765,7 @@ func add_to_stack(d: int, i: int, c = null):
 		pos = last.shape.node.position + Vector3(0, m.half_height(last.shape) + 0.002, 0)
 	else:
 		pos = root.transform * Vector3(W / 2.0 + 0.25 + maxf(sz.x, sz.z) / 2.0, 0.0, 0.1)
-		pos.y = 0.0
+		pos.y = m.floor_y_at(pos.x, pos.z)
 	var keep = m.last_ctrl
 	m.last_ctrl = null                  # land on the floor / stack, not where some pointer is
 	var s = m.spawn_item(p, null, m.content.to_global(pos))
@@ -837,7 +844,7 @@ func update_drag(c, dr: Dictionary, dt: float) -> void:
 				var m0v: Vector3 = pair.mid0
 				var off: Vector3 = Basis(Vector3.UP, dyaw) * (p0v - m0v)
 				var np: Vector3 = mid + off
-				root.transform = Transform3D(Basis(Vector3.UP, float(pair.yaw0) + dyaw), Vector3(np.x, 0.0, np.z))
+				root.transform = Transform3D(Basis(Vector3.UP, float(pair.yaw0) + dyaw), Vector3(np.x, m.floor_y_at(np.x, np.z), np.z))
 				return
 			if not pair.is_empty():
 				# Let go with one hand: carry on one-handed from right here, no jump.
@@ -849,7 +856,7 @@ func update_drag(c, dr: Dictionary, dt: float) -> void:
 			var sx: float = c.btn.get("sx", 0.0)
 			if absf(sx) > 0.2:
 				dr.yaw = float(dr.yaw) - sx * deg_to_rad(m.ROT_SPEED) * 0.5 * dt
-			root.transform = Transform3D(Basis(Vector3.UP, float(dr.yaw)), Vector3(dr.p0.x + dv.x, 0.0, dr.p0.z + dv.z))
+			root.transform = Transform3D(Basis(Vector3.UP, float(dr.yaw)), Vector3(dr.p0.x + dv.x, m.floor_y_at(dr.p0.x + dv.x, dr.p0.z + dv.z), dr.p0.z + dv.z))
 
 
 func _show_hover() -> void:

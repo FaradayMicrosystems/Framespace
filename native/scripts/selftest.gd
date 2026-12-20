@@ -745,6 +745,20 @@ func run(m) -> void:
 	var cfront: Vector3 = main.chest.root.transform.basis.z
 	cfront.y = 0.0
 	check("0.53.1: the chest's drawers (its +Z front) face you when it's called over, not away", to_me.length() > 0.01 and cfront.normalized().dot(to_me.normalized()) > 0.95, str(cfront.normalized().dot(to_me.normalized())))
+	# 0.54.2: after Fix floor shifts the floor, the chest's castors stand on the same floor objects land on.
+	var fo0: float = main.floor_offset
+	main.floor_offset = fo0 + 0.2
+	main.origin.position.y = main.floor_offset
+	main.chest.summon()
+	var c542: Vector3 = main.chest.root.position
+	var fy_c: float = main.floor_y_at(c542.x, c542.z)
+	main.chest.root.position.y = 0.0
+	main.chest.update(0.016)
+	var fy_u: float = main.chest.root.position.y
+	check("0.54.2: Fix floor moved the floor 20 cm: the chest's castors stand on that floor (called over and every frame), not content y = 0", absf(c542.y - fy_c) < 0.001 and absf(fy_c) > 0.15 and absf(fy_u - fy_c) < 0.001, "%.3f %.3f %.3f" % [c542.y, fy_c, fy_u])
+	main.floor_offset = fo0
+	main.origin.position.y = fo0
+	main.chest.stick_to_floor()
 	var nb := {"high": false, "low": false, "trigger": false, "grip": false, "stick": false, "menu": false, "sx": 0.0, "sy": 0.0}
 	var press := func(k: String) -> void:
 		var b2: Dictionary = nb.duplicate()

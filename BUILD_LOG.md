@@ -269,3 +269,6 @@ A rough, conventional estimate for the same scope by one experienced WebXR devel
 
 ## v0.53a (2026-12-20)
 - 08:29 (Brisbane) go, by voice, after a design chat: menus replaced by a physical tool chest (six drawers of wireframe minis, tap to stack, grab to carry, rails to slide, "Framespace AR Workshop" badge), box draw as a carpenter's square aimed at the floor, gun Rename / Save / Hide modes (rename drops back to bare hands), Ethernet (free, blue) and Anderson (power, floor) cable tools, Jack in / To the real, tool trays removed. ETA given: 3.5 h. AI: design pushback, code (new chest.gd), 30 new self-tests (488 total), release.
+
+## 0.54.2 (2026-12-20)
+- 13:40 (Brisbane), bug: the workshop cart (tool chest) didn't sit on the floor. Cause: it was pinned to the room's y = 0 instead of the floor everything else lands on, so after Fix floor (or Player move) its castors were off the real floor. Now it stands on that floor when called over, slid, turned, loaded, and every frame. ETA given: 15-20 min. AI: diagnosis, fix, 1 new self-test.
