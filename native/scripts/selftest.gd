@@ -1741,7 +1741,7 @@ func run(m) -> void:
 	q531_pull.call(0, 0.5)
 	check("...grip the handle and pull: it opens", q53_ch.drawers[0].goal > 0.4)
 	q53_settle_ch.call()
-	check("...it slides out 45 cm and shows its minis", absf(q53_ch.drawers[0].ext - 0.45) < 0.002 and q53_ch.drawers[0].minis.visible and q53_ch.drawers[0].minis.get_child_count() == 10 and q53_ch.drawers[0].minis.get_node("ResetTools") != null)
+	check("...it slides out 45 cm and shows its minis", absf(q53_ch.drawers[0].ext - 0.45) < 0.002 and q53_ch.drawers[0].minis.visible and q53_ch.drawers[0].minis.get_child_count() == 11 and q53_ch.drawers[0].minis.get_node("ResetTools") != null)
 	var q53_mini_at := func(di: int, idx: int) -> Vector3:
 		var mi = q53_ch.drawers[di].minis.get_node("M%d" % idx)
 		return q53_ch.root.transform * (mi.position + Vector3(0, 0, q53_ch.drawers[di].ext))
