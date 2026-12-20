@@ -7177,7 +7177,7 @@ func _m1911_frame_v() -> PackedVector3Array:
 	for sx in [-0.0152, 0.0152]:
 		# double-diamond grip panels and their screws
 		for cy in [-0.035, -0.092]:
-			var cz := 0.022 + (-0.014 - cy) * M1911_RAKE
+			var cz: float = 0.022 + (-0.014 - float(cy)) * M1911_RAKE
 			_poly(v, [Vector3(sx, cy + 0.012, cz), Vector3(sx, cy, cz + 0.009), Vector3(sx, cy - 0.012, cz), Vector3(sx, cy, cz - 0.009)], true)
 			_circle_pts(v, func(a): return Vector3(sx, cy + cos(a) * 0.0025, cz + sin(a) * 0.0025), 8)
 	for sx in [-0.006, 0.006]:
