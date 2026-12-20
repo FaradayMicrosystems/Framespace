@@ -1,4 +1,21 @@
-# Framespace 0.54.2 (Quest 3): bug fix
+# Framespace 0.55.0 (Quest 3): floor fix + a wireframe 1911
+
+**Install:** sideload `framespace.apk` over the version you have. Your rooms are kept.
+
+- **Everything back on the floor:** a saved Fix floor from an earlier session was lifting every object 30–50 cm. It's no longer reloaded at start: the headset's own floor is used. Fix floor (≡ menu) still works for the session if you need it.
+- **1911 in the Tools drawer:** a wireframe replica with a working slide. Trigger fires: the slide blows back, there's a muzzle flash and flip, brass flies out to the right, and a spark lands where you're aiming. 7 + 1 rounds. When it's empty the slide locks back. **Stick click** drops the mag, a fresh one goes in, and the slide drops. Cursive *Customer Service Representative* is engraved down the left side of the slide. Just for fun: it doesn't touch your layout.
+
+## Test on the headset
+1. Start Framespace, drop a few objects and call the cart. Do they all sit on the floor?
+2. Take the 1911 from the Tools drawer. Fire 8 shots, then stick click.
+
+**Feedback I need:** floor right, yes or no (if not, how many cm and which way). For the 1911: does it sit right in the hand, is the engraving readable, and does the reload feel good?
+
+---
+
+Everything from 0.54.2 is below.
+
+## 0.54.2
 
 **Install:** sideload `framespace.apk` over the version you have. Your rooms are kept.
 

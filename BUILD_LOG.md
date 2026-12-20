@@ -272,3 +272,6 @@ A rough, conventional estimate for the same scope by one experienced WebXR devel
 
 ## 0.54.2 (2026-12-20)
 - 13:40 (Brisbane), bug: the workshop cart (tool chest) didn't sit on the floor. Cause: it was pinned to the room's y = 0 instead of the floor everything else lands on, so after Fix floor (or Player move) its castors were off the real floor. Now it stands on that floor when called over, slid, turned, loaded, and every frame. ETA given: 15-20 min. AI: diagnosis, fix, 1 new self-test.
+
+## 0.55.0 (2026-12-20)
+- 15:36 (Brisbane), by voice: objects floated 30-50 cm (the cart was right): a stale saved Fix floor offset; no longer reloaded at start. Plus a wireframe 1911 in the Tools drawer (slide blowback, muzzle flash/flip, brass ejection, slide lock on empty, mag-drop reload on stick click, cursive "Customer Service Representative" engraving, Great Vibes OFL font). ETA given: 10-15 min fix + 1911. AI: diagnosis, code, 10 new self-tests, release.

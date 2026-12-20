@@ -9,7 +9,7 @@ extends Node3D
 const UIPanel := preload("res://scripts/ui_panel.gd")
 const SceneAnchorScene := preload("res://scene_anchor.tscn")
 
-const BUILD := "0.54.2"
+const BUILD := "0.55.0"
 const MIN_SIZE := 0.01        # 1 cm smallest dimension
 const SNAP_POINT := 0.025     # tape points snap to corners/points within 2.5 cm
 const CLIP_MAX := 5
@@ -5434,7 +5434,9 @@ func load_settings() -> void:
 			room["id"] = d.get("current_room", "")
 			fit_check = bool(d.get("fit_check", true))
 			occlusion = true          # v0.41: always on (the toggle is gone)
-			floor_offset = float(d.get("floor_offset", 0.0))
+			# 0.55.0: a saved Fix floor is NOT reloaded. The headset's own floor is right after a fresh start, and a stale
+			# offset (old guardian, controller not flat) lifted every object 30-50 cm. Fix floor still works for the session.
+			floor_offset = 0.0
 			if origin != null:
 				origin.position.y = floor_offset
 
@@ -5840,6 +5842,7 @@ const HELD_HINTS := {
 	"square": "Carpenter's square (box draw): aim at the floor and trigger each corner (or hold trigger and trace). Click the first corner to close, lift the controller for the height and click. Grip = undo the last corner. Stick click puts it away.",
 	"ethernet": "Cable draw (free): the plug tip, 2 cm past the controller, draws in the air. Trigger drops a point, hold trigger and move to trace. Tap the last point again or grip to finish the run. Stick click puts it away.",
 	"anderson": "Cable draw (power): aim at the floor and trigger each point; it locks to the floor. Tap the last point again or grip to finish the run. Stick click puts it away.",
+	"m1911": "1911: trigger fires (7 in the mag + 1 in the chamber). When it's empty the slide locks back. Stick click drops the mag and loads a fresh one (and drops the slide if it was locked). Just for fun: it doesn't touch your layout. Put it back in the Tools drawer or let go to leave it floating.",
 	"eraser": "Eraser: hold trigger and rub through drawings or measurements (3 cm around the tip). Undo brings them back. Stick click puts it away.",
 }
 var strokes: Array = []         # [{color, w, pts, board: Shape or null, node}] pts are content-local (board-local on a board)
@@ -5918,6 +5921,8 @@ func equip(c: Ctrl, t: String) -> void:
 	c.node.add_child(c.tool_mesh)
 	if t == "gun":
 		gun_label(c)
+	if t == "m1911":
+		m1911_setup(c)
 	if t == "square":
 		set_tool("trace", false)            # v0.53a: box draw = corners on the floor, close, lift for height
 	if t.begins_with("pen:"):
@@ -5973,7 +5978,7 @@ func park_tool(c: Ctrl) -> void:
 	var st := {"gmode": c.tool_state.get("gmode", "cut")} if t == "gun" else {}
 	var n := MeshInstance3D.new()
 	n.name = "Parked_" + t.replace(":", "_")
-	n.mesh = c.tool_mesh.mesh
+	n.mesh = _held_mesh(t) if t == "m1911" else c.tool_mesh.mesh   # 0.55.0: the 1911's slide / mag are separate nodes in the hand
 	n.material_override = c.tool_mesh.material_override
 	content.add_child(n)
 	n.global_transform = c.tool_mesh.global_transform
@@ -6040,14 +6045,14 @@ func held_name(t: String) -> String:
 	if t.begins_with("pen:"):
 		return PEN_NAMES.get(t.substr(4), "") + " pen"
 	return {"tape": "tape measure", "gun": "gun", "eraser": "eraser", "square": "carpenter's square",
-		"ethernet": "Ethernet cable", "anderson": "Anderson cable"}.get(t, t)
+		"ethernet": "Ethernet cable", "anderson": "Anderson cable", "m1911": "1911"}.get(t, t)
 
 
 func held_color(t: String) -> Color:
 	if t.begins_with("pen:"):
 		return PEN_COLORS.get(t.substr(4), Color.WHITE)
 	return {"tape": C_YELLOW, "gun": GUN_COLORS.cut, "eraser": Color("ffb3e6"), "square": Color("ffb020"),
-		"ethernet": C_ETHERNET, "anderson": Color("ff4d4d")}.get(t, Color.WHITE)
+		"ethernet": C_ETHERNET, "anderson": Color("ff4d4d"), "m1911": C_1911}.get(t, Color.WHITE)
 
 
 ## Wireframe of the tool, in controller space (-Z forward, Y up).
@@ -6102,6 +6107,10 @@ func _held_mesh(t: String) -> ArrayMesh:
 			v.append_array([Vector3(sx, 0, -0.02), Vector3(sx, -0.03, 0.06)])
 		v.append_array([Vector3(-0.009, 0.011, -0.06), Vector3(-0.009, 0.018, -0.06), Vector3(-0.009, 0.018, -0.06), Vector3(0.009, 0.018, -0.06),
 			Vector3(0.009, 0.018, -0.06), Vector3(0.009, 0.011, -0.06)])
+	elif t == "m1911":
+		v.append_array(_m1911_frame_v())
+		v.append_array(_m1911_slide_v())
+		v.append_array(_m1911_mag_v())
 	else:  # guns
 		box.call(Vector3(0, 0, -0.07), Vector3(0.014, 0.016, 0.075))          # barrel
 		box.call(Vector3(0, -0.045, 0.02), Vector3(0.012, 0.035, 0.014))      # grip
@@ -6192,6 +6201,7 @@ func held_trigger_down(c: Ctrl) -> void:
 		"eraser": eraser_down(c)
 		"square": tip_down(c)               # Trace corners (aimed at the floor, see floor_point)
 		"ethernet", "anderson": cable_trigger(c)
+		"m1911": m1911_fire(c)
 		_:
 			if c.tool.begins_with("pen:"):
 				pen_down(c)
@@ -6226,6 +6236,8 @@ func held_grip_down(c: Ctrl) -> void:
 				haptic(c, 0.3, 0.05)
 		"gun":
 			_gun_empty(c)
+		"m1911":
+			m1911_reload(c)
 
 
 # ---------------------------------------------------------------- tape measure (held)
@@ -7130,3 +7142,229 @@ func load_strokes(arr: Array) -> void:
 			pts.append(_v3(q))
 		if pts.size():
 			new_stroke(String(d.get("color", "white")), float(d.get("width", 0.008)), pts, board)
+
+
+# ---------------------------------------------------------------- 0.55.0: wireframe 1911 (held, just for fun)
+const C_1911 := Color("c9d2dc")
+const C_ENGRAVE := Color("e8c14d")
+const M1911_MAG := 7
+const M1911_SLIDE_BACK := 0.024          # slide travel on recoil (m)
+const M1911_RAKE := 0.3249               # tan(18°): the grip angle
+const M1911_ENGRAVING := "Customer Service Representative"
+
+func _poly(v: PackedVector3Array, pts: Array, closed := false) -> void:
+	for i in pts.size() - (0 if closed else 1):
+		v.append_array([pts[i], pts[(i + 1) % pts.size()]])
+
+
+## Box from 8 corners: bottom 4 then top 4 (same winding).
+func _box8(v: PackedVector3Array, c: Array) -> void:
+	for i in 4:
+		v.append_array([c[i], c[(i + 1) % 4], c[4 + i], c[4 + (i + 1) % 4], c[i], c[4 + i]])
+
+
+## Raked grip-shaped box: front / back edge at the top (y0), slanting back toward the bottom (y1).
+func _raked(v: PackedVector3Array, hx: float, zf: float, zb: float, y0: float, y1: float) -> void:
+	var sh := (y0 - y1) * M1911_RAKE
+	_box8(v, [Vector3(-hx, y1, zf + sh), Vector3(hx, y1, zf + sh), Vector3(hx, y1, zb + sh), Vector3(-hx, y1, zb + sh),
+		Vector3(-hx, y0, zf), Vector3(hx, y0, zf), Vector3(hx, y0, zb), Vector3(-hx, y0, zb)])
+
+
+func _m1911_frame_v() -> PackedVector3Array:
+	var v := PackedVector3Array()
+	_raked(v, 0.0105, -0.135, 0.038, 0.0, -0.014)          # dust cover / rails (not raked: y0-y1 tiny, close enough)
+	_raked(v, 0.015, 0.004, 0.040, -0.014, -0.115)          # grip with panels
+	for sx in [-0.0152, 0.0152]:
+		# double-diamond grip panels and their screws
+		for cy in [-0.035, -0.092]:
+			var cz := 0.022 + (-0.014 - cy) * M1911_RAKE
+			_poly(v, [Vector3(sx, cy + 0.012, cz), Vector3(sx, cy, cz + 0.009), Vector3(sx, cy - 0.012, cz), Vector3(sx, cy, cz - 0.009)], true)
+			_circle_pts(v, func(a): return Vector3(sx, cy + cos(a) * 0.0025, cz + sin(a) * 0.0025), 8)
+	for sx in [-0.006, 0.006]:
+		_poly(v, [Vector3(sx, -0.014, -0.040), Vector3(sx, -0.040, -0.040), Vector3(sx, -0.046, -0.032), Vector3(sx, -0.046, 0.0), Vector3(sx, -0.030, 0.009)])   # trigger guard
+		_poly(v, [Vector3(sx * 0.6, -0.014, -0.012), Vector3(sx * 0.6, -0.034, -0.015), Vector3(sx * 0.6, -0.034, -0.011)])   # trigger
+		_poly(v, [Vector3(sx * 1.3, -0.014, 0.040), Vector3(sx * 1.3, -0.006, 0.058), Vector3(sx * 1.3, -0.001, 0.054), Vector3(sx * 1.3, 0.0, 0.040)])   # beavertail
+	v.append_array([Vector3(-0.006, -0.040, -0.040), Vector3(0.006, -0.040, -0.040), Vector3(-0.006, -0.046, 0.0), Vector3(0.006, -0.046, 0.0)])
+	_poly(v, [Vector3(0, 0.004, 0.040), Vector3(0, 0.024, 0.052), Vector3(0, 0.029, 0.048), Vector3(0, 0.012, 0.040)])   # hammer spur
+	_poly(v, [Vector3(-0.0108, -0.004, -0.050), Vector3(-0.0108, -0.004, -0.030), Vector3(-0.0108, -0.010, -0.026)])   # slide stop
+	return v
+
+
+## Slide (moves on recoil). Muzzle at z = -0.16.
+func _m1911_slide_v() -> PackedVector3Array:
+	var v := PackedVector3Array()
+	_raked(v, 0.0115, -0.160, 0.040, 0.030, 0.0)
+	for z in [0.020, 0.025, 0.030, 0.035]:                 # rear serrations, both sides
+		for sx in [-0.0115, 0.0115]:
+			v.append_array([Vector3(sx, 0.005, z), Vector3(sx, 0.026, z)])
+	_poly(v, [Vector3(0.0115, 0.012, -0.020), Vector3(0.0115, 0.026, -0.020), Vector3(0.0115, 0.026, 0.012), Vector3(0.0115, 0.012, 0.012)], true)   # ejection port
+	v.append_array([Vector3(0, 0.030, -0.152), Vector3(0, 0.036, -0.150), Vector3(0, 0.036, -0.150), Vector3(0, 0.030, -0.146)])   # front sight
+	_raked(v, 0.006, 0.030, 0.038, 0.035, 0.030)            # rear sight
+	_circle_pts(v, func(a): return Vector3(cos(a) * 0.0065, 0.015 + sin(a) * 0.0065, -0.1605), 16)   # bushing
+	_circle_pts(v, func(a): return Vector3(cos(a) * 0.0045, 0.015 + sin(a) * 0.0045, -0.1610), 12)   # bore
+	return v
+
+
+## Magazine, seated (moves out along the grip when it drops).
+func _m1911_mag_v() -> PackedVector3Array:
+	var v := PackedVector3Array()
+	_raked(v, 0.0105, 0.010, 0.032, -0.016, -0.116)
+	var sh := (-0.016 + 0.121) * M1911_RAKE
+	_raked(v, 0.012, 0.008 + sh - 0.0015, 0.036 + sh - 0.0015, -0.116, -0.121)   # base plate
+	return v
+
+
+func _m1911_grip_dir() -> Vector3:
+	return Vector3(0, -1, M1911_RAKE).normalized()
+
+
+func m1911_setup(c: Ctrl) -> void:
+	var fv := _m1911_frame_v()
+	c.tool_mesh.mesh = _lines_mesh(fv)
+	var slide := MeshInstance3D.new()
+	slide.name = "Slide"
+	slide.mesh = _lines_mesh(_m1911_slide_v())
+	slide.material_override = _unlit(C_1911)
+	c.tool_mesh.add_child(slide)
+	var mag := MeshInstance3D.new()
+	mag.name = "Mag"
+	mag.mesh = _lines_mesh(_m1911_mag_v())
+	mag.material_override = _unlit(C_1911)
+	c.tool_mesh.add_child(mag)
+	# Cursive engraving along the left side of the slide, reading muzzle to rear.
+	var lb := Label3D.new()
+	lb.name = "Engraving"
+	lb.text = M1911_ENGRAVING
+	var fnt = load("res://fonts/GreatVibes-Regular.ttf")
+	if fnt != null:
+		lb.font = fnt
+	lb.font_size = 64
+	lb.pixel_size = 0.00016
+	lb.outline_size = 0
+	lb.modulate = C_ENGRAVE
+	lb.double_sided = false
+	lb.shaded = false
+	lb.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	lb.transform = Transform3D(Basis(Vector3.UP, -PI / 2.0), Vector3(-0.0122, 0.0145, -0.062))
+	slide.add_child(lb)
+	c.tool_state = {"rounds": M1911_MAG, "chambered": true, "slide": slide, "mag": mag, "busy_until": 0.0}
+
+
+func m1911_left(c: Ctrl) -> int:
+	return int(c.tool_state.get("rounds", 0)) + (1 if c.tool_state.get("chambered", false) else 0)
+
+
+func _m1911_star(parent: Node3D, at: Vector3, r: float, col: Color, life: float) -> void:
+	var v := PackedVector3Array()
+	for k in 6:
+		var a := k * TAU / 6.0
+		v.append_array([at, at + Vector3(cos(a) * r, sin(a) * r, -r * 0.6)])
+	v.append_array([at, at + Vector3(0, 0, -r * 1.6)])
+	var n := MeshInstance3D.new()
+	n.mesh = _lines_mesh(v)
+	n.material_override = _unlit(col)
+	parent.add_child(n)
+	if is_inside_tree():
+		get_tree().create_timer(life).timeout.connect(n.queue_free)
+	else:
+		n.queue_free()
+
+
+## A falling bit (brass, empty mag) in content space: thrown, spins, falls, disappears.
+func _m1911_throw(mesh: ArrayMesh, xf: Transform3D, vel: Vector3, life: float) -> void:
+	var n := MeshInstance3D.new()
+	n.mesh = mesh
+	n.material_override = _unlit(C_ENGRAVE if mesh.get_meta("brass", false) else C_1911)
+	content.add_child(n)
+	n.global_transform = xf
+	if not is_inside_tree() or selftest:
+		n.queue_free()
+		return
+	var p0 := xf.origin
+	var b0 := xf.basis
+	var tw := create_tween()
+	tw.tween_method(func(t: float) -> void:
+		if is_instance_valid(n):
+			n.global_transform = Transform3D(b0.rotated(Vector3(1, 0.3, 0.2).normalized(), t * 14.0), p0 + vel * t + Vector3(0, -4.9, 0) * t * t), 0.0, life, life)
+	tw.tween_callback(n.queue_free)
+
+
+func m1911_fire(c: Ctrl) -> void:
+	var st: Dictionary = c.tool_state
+	var now := Time.get_ticks_msec() / 1000.0
+	if now < float(st.get("busy_until", 0.0)):
+		return
+	if not st.get("chambered", false):
+		haptic(c, 0.15, 0.01)
+		set_status("Click. Empty: stick click to reload.")
+		return
+	st["chambered"] = false
+	if int(st.rounds) > 0:
+		st["rounds"] = int(st.rounds) - 1
+		st["chambered"] = true
+	var locked: bool = not st.chambered
+	var slide: Node3D = st.slide
+	if is_inside_tree() and not selftest:
+		if st.has("tw") and st.tw != null and st.tw.is_valid():
+			st.tw.kill()
+		var tw := create_tween()
+		tw.tween_property(slide, "position:z", M1911_SLIDE_BACK, 0.03)
+		if not locked:
+			tw.tween_property(slide, "position:z", 0.0, 0.06)
+		st["tw"] = tw
+		var fl := create_tween()                          # muzzle flip
+		fl.tween_property(c.tool_mesh, "rotation:x", 0.2, 0.03)
+		fl.tween_property(c.tool_mesh, "rotation:x", 0.0, 0.14)
+	else:
+		slide.position.z = M1911_SLIDE_BACK if locked else 0.0
+	_m1911_star(c.tool_mesh, Vector3(0, 0.015, -0.165), 0.03, Color("ffd23f"), 0.05)
+	# Brass out of the ejection port, up and to the right.
+	var bv := PackedVector3Array()
+	_circle_pts(bv, func(a): return Vector3(cos(a) * 0.0035, sin(a) * 0.0035, 0.0), 8)
+	_circle_pts(bv, func(a): return Vector3(cos(a) * 0.0035, sin(a) * 0.0035, 0.023), 8)
+	bv.append_array([Vector3(0.0035, 0, 0), Vector3(0.0035, 0, 0.023), Vector3(-0.0035, 0, 0), Vector3(-0.0035, 0, 0.023)])
+	var bm := _lines_mesh(bv)
+	bm.set_meta("brass", true)
+	var gb: Basis = c.tool_mesh.global_basis
+	_m1911_throw(bm, Transform3D(gb, c.tool_mesh.to_global(Vector3(0.012, 0.02, -0.004))), gb.x * 1.6 + gb.y * 1.4 + gb.z * 0.4, 1.0)
+	if c.target != null:
+		_m1911_star(content, c.target.point, 0.025, Color("ffb020"), 0.18)
+	haptic(c, 1.0, 0.07)
+	var left := m1911_left(c)
+	set_status("Bang. Slide locked back: stick click to reload." if locked else "Bang. %d left." % left)
+
+
+## Stick click: mag out, fresh mag in, slide drops if it was locked. 7 + 1 when it wasn't empty.
+func m1911_reload(c: Ctrl) -> void:
+	var st: Dictionary = c.tool_state
+	var now := Time.get_ticks_msec() / 1000.0
+	if now < float(st.get("busy_until", 0.0)):
+		return
+	var was_locked: bool = not st.get("chambered", false)
+	st["rounds"] = M1911_MAG
+	if was_locked:
+		st["rounds"] = M1911_MAG - 1           # slide release strips one into the chamber
+		st["chambered"] = true
+	var mag: Node3D = st.mag
+	var slide: Node3D = st.slide
+	var out := _m1911_grip_dir() * 0.13
+	if is_inside_tree() and not selftest:
+		st["busy_until"] = now + 0.7
+		var mm: ArrayMesh = mag.mesh
+		var tw := create_tween()
+		tw.tween_property(mag, "position", out, 0.14).set_ease(Tween.EASE_IN)
+		tw.tween_callback(func() -> void:
+			if is_instance_valid(mag) and mag.is_inside_tree():
+				_m1911_throw(mm, mag.global_transform, -mag.global_basis.y * 0.4, 0.8)
+				haptic(c, 0.3, 0.02))
+		tw.tween_interval(0.12)
+		tw.tween_property(mag, "position", Vector3.ZERO, 0.2).set_ease(Tween.EASE_OUT)
+		tw.tween_callback(func() -> void: haptic(c, 0.5, 0.03))
+		if was_locked:
+			tw.tween_interval(0.08)
+			tw.tween_property(slide, "position:z", 0.0, 0.05)
+			tw.tween_callback(func() -> void: haptic(c, 0.7, 0.04))
+	else:
+		mag.position = Vector3.ZERO
+		slide.position.z = 0.0
+	set_status("Reloaded: %d rounds." % m1911_left(c))
