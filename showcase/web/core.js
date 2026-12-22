@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 
 export const COLORS = { box: 0x00e5ff, sphere: 0x7cff6b, cylinder: 0xffb020, cone: 0xff5ad1 };
-export const PEN = { green: 0x39d353, red: 0xff3b3b, lightblue: 0x7fd4ff, white: 0xffffff, grey: 0x9aa0a6 };
+// Same names as the headset's pens, so doodles keep their colour both ways.
+export const PEN = { green: 0x39d353, red: 0xff3b3b, darkblue: 0x1f4fd1, black: 0x000000, grey: 0x5f6368, yellow: 0xffd60a, lightblue: 0x7fd4ff, white: 0xffffff };
 const INSET = 0.004;
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
 const nums = (a, n) => Array.isArray(a) && a.length === n && a.every(num);
@@ -153,6 +154,80 @@ export function solidGeometry(type, dims, o = {}) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(tri, 3));
   return g;
+}
+
+// ------------------------------------------------------------------ stacks ride along (same rules as the headset's riders_of)
+const V = a => new THREE.Vector3(...a), HITCH = { ball: 'tow', pin: 'fifth' };
+const mountOf = d => (d.type === 'box' && d.outline?.mount) || '';
+const bottomOf = d => d.position[1] - scaleOf(d.type, d.dims).y / 2;
+/** Height of d's top at (x, z), no higher than maxY for hollow things (a container's floor, not its roof). null = not over it. */
+export function topAt(d, x, z, maxY) {
+  const s = scaleOf(d.type, d.dims), q = new THREE.Quaternion(...d.quaternion), e = new THREE.Matrix4().makeRotationFromQuaternion(q).elements;
+  let best = null;
+  for (const b of d.outline?.solids?.length ? d.outline.solids : [[0, 0, 0, 0.5, 0.5, 0.5]]) {
+    const c = new THREE.Vector3(b[0] * s.x, b[1] * s.y, b[2] * s.z).applyQuaternion(q).add(V(d.position));
+    const h = [b[3] * s.x, b[4] * s.y, b[5] * s.z], ext = i => Math.abs(e[i]) * h[0] + Math.abs(e[4 + i]) * h[1] + Math.abs(e[8 + i]) * h[2];
+    if (Math.abs(x - c.x) > ext(0) || Math.abs(z - c.z) > ext(2)) continue;
+    const t = c.y + ext(1);
+    if (t <= maxY && (best === null || t > best)) best = t;
+  }
+  return best;
+}
+function hitchPoints(d, kind) {
+  const s = scaleOf(d.type, d.dims), q = new THREE.Quaternion(...d.quaternion);
+  return (d.type === 'box' && d.outline?.hitch || []).filter(h => h[0] === kind).map(h => new THREE.Vector3(h[1] * s.x, h[2] * s.y, 0).applyQuaternion(q).add(V(d.position)));
+}
+function hitched(base, r) {
+  return Object.entries(HITCH).some(([a, b]) => hitchPoints(r, a).some(p => hitchPoints(base, b).some(t => Math.hypot(p.x - t.x, p.z - t.z) < 0.05)));
+}
+function touches(base, r) {
+  const h = scaleOf(base.type, base.dims).multiplyScalar(0.5), p = V(r.position).sub(V(base.position)).applyQuaternion(new THREE.Quaternion(...base.quaternion).invert());
+  return p.distanceTo(p.clone().clamp(h.clone().negate(), h)) <= Math.max((r.dims.z || 0) / 2, scaleOf(r.type, r.dims).y / 2) + 0.03;
+}
+/** Everything that moves with s: what stands on it, what stands on that, trailers hitched to it, things mounted on it.
+ *  Pinned things stay put. alsoOn(base, r) = extra "is r standing on base?" test, used with the real 3D shapes. */
+export function ridersOf(all, s, alsoOn = () => false) {
+  const out = [], todo = [s];
+  while (todo.length) {
+    const base = todo.pop(), bm = mountOf(base);
+    for (const r of all) {
+      if (r === s || r.pinned || out.includes(r)) continue;
+      const rm = mountOf(r), low = bottomOf(r);
+      let on = hitched(base, r) || (['wall', 'ceiling'].includes(rm) && !['wall', 'ceiling'].includes(bm) && touches(base, r));
+      if (!on && low >= bottomOf(base) + 0.005) {
+        const top = topAt(base, r.position[0], r.position[2], low + 0.04);
+        on = (top !== null && Math.abs(low - top) < 0.03) || alsoOn(base, r);
+      }
+      if (on) { out.push(r); todo.push(r); }
+    }
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ cameras
+/** How far back a camera has to be to fit every point. dir = from the middle towards the camera; tx, ty = tan of half the view. */
+export function fitDistance(points, c, dir, tx, ty) {
+  const d = dir.clone().normalize(), r = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), d);
+  if (r.length() < 1e-4) r.set(1, 0, 0); r.normalize();
+  const u = new THREE.Vector3().crossVectors(d, r);
+  return points.reduce((m, p) => { const q = p.clone().sub(c); return Math.max(m, q.dot(d) + Math.max(Math.abs(q.dot(r)) / tx, Math.abs(q.dot(u)) / ty)); }, 0);
+}
+/** Which way the phone's back camera points, from its motion sensors: y up, level with the ground, compass direction arbitrary. */
+export function phoneQuaternion(alpha, beta, gamma, screenDeg = 0) {
+  const k = Math.PI / 180;
+  return new THREE.Quaternion().setFromEuler(new THREE.Euler(beta * k, alpha * k, -gamma * k, 'YXZ'))
+    .multiply(new THREE.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2))
+    .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -screenDeg * k));
+}
+export const yawOf = q => new THREE.Euler().setFromQuaternion(q, 'YXZ').y;
+/** The back cameras, widest first. known = real lens data from the Android app: [{ id, tan }], tan = half the long side's view. */
+export function rankLenses(devices, known = []) {
+  const back = devices.filter(d => d.kind === 'videoinput' && !/front|user|selfie/i.test(d.label));
+  return back.map((d, i) => {
+    const id = /camera2?\s*(\d+)/i.exec(d.label)?.[1], k = known.find(x => String(x.id) === id);
+    // No lens data (plain browser): camera 0 is the main one. The next back camera is usually the ultrawide.
+    return { deviceId: d.deviceId, key: d.label || 'camera ' + i, tan: k?.tan || ((id ?? String(i)) === '0' ? 0.67 : 1.2), sure: !!k, i };
+  }).sort((a, b) => b.tan - a.tan || a.i - b.i);
 }
 
 // ------------------------------------------------------------------ Box it

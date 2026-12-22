@@ -35,6 +35,8 @@ public class Server {
     final Files files;
     final String version;
     final ExecutorService pool = Executors.newFixedThreadPool(16);
+    /** The back cameras' real view angles as JSON, filled in by the Android app: [{"id":"2","tan":1.25}]. */
+    public volatile String cams = "[]";
     ServerSocket socket;
     public volatile long lastUsed = System.currentTimeMillis();
 
@@ -87,7 +89,7 @@ public class Server {
     }
 
     void api(String method, String path, String query, Map<String, String> h, InputStream in, OutputStream out) throws IOException {
-        if (path.equals("/app/info")) { json(out, 200, "{\"native\":true,\"version\":\"" + version + "\"}"); return; }
+        if (path.equals("/app/info")) { json(out, 200, "{\"native\":true,\"version\":\"" + version + "\",\"cams\":" + cams + "}"); return; }
         if (path.equals("/lan/scan")) { json(out, 200, "{\"headsets\":" + scan() + "}"); return; }
         if (!path.equals("/lan/req")) { json(out, 404, "{\"error\":\"Not found\"}"); return; }
         String ip = param(query, "ip"), to = param(query, "path"), code = h.get("x-framespace-code");

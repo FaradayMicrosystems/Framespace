@@ -275,3 +275,6 @@ A rough, conventional estimate for the same scope by one experienced WebXR devel
 
 ## 0.55.0 (2026-12-20)
 - 15:36 (Brisbane), by voice: objects floated 30-50 cm (the cart was right): a stale saved Fix floor offset; no longer reloaded at start. Plus a wireframe 1911 in the Tools drawer (slide blowback, muzzle flash/flip, brass ejection, slide lock on empty, mag-drop reload on stick click, cursive "Customer Service Representative" engraving, Great Vibes OFL font). ETA given: 10-15 min fix + 1911. AI: diagnosis, code, 10 new self-tests, release.
+
+## Showcase 0.2.0 (2026-12-22)
+- 12:48 (Brisbane), by voice: things on top didn't move with what's under them; wants multiple camera angles, as wide as possible; plus a pen that doodles on the screen and stays 1 m out. Built: stacks ride along (headset rules), 7 camera angles, Wide camera (ultrawide lens + motion sensors, since Chrome's AR can't pick a lens), pen. Found and fixed: whiteboard drawings from the headset drew in the wrong place. ETA given: 35 min. AI: lens research, code, 29 new tests, release.
