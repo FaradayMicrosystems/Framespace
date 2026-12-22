@@ -88,7 +88,7 @@ const run = (cmd, args, ready, opt) => new Promise((ok, no) => { const p = spawn
   const n0 = await S(() => window.__showcase.shapes.length); await b('Copy').click();
   check('Copy copies the stack', await S(() => window.__showcase.shapes.length) === n0 + 4);
   await b('Undo').click(); check('One Undo takes the copied stack away', await S(() => window.__showcase.shapes.length) === n0);
-  for (let i = 0; i < 9; i++) await b('Undo').click().catch(() => {});
+  for (let i = 0; i < 8; i++) await b('Undo').click();         // the drag, Up and six turns; the pallet stays
   await S(() => { const w = window.__showcase; for (const n of ['Base', 'Mid', 'Top', 'Hang', 'Beside', 'Nail']) { const s = w.shapes.find(s => s.d.name === n); if (s) { w.room.shapes.splice(w.room.shapes.indexOf(s.d), 1); w.shapes.splice(w.shapes.indexOf(s), 1); s.free(); } } w.select(null); });
 
   // Camera angles.
@@ -199,6 +199,7 @@ const run = (cmd, args, ready, opt) => new Promise((ok, no) => { const p = spawn
     await b('Send').click(); check('The room goes back as a copy', await toast('(phone)'));
     const dir = path.join(home, 'godot/app_userdata/Framespace/rooms'), rooms = fs.readdirSync(dir).map(f => JSON.parse(fs.readFileSync(path.join(dir, f))));
     check('...with the new objects, and the original untouched', rooms.some(r => r.name === name + ' (phone)' && r.shapes.length === base + 2) && rooms.some(r => r.name === name && r.shapes.length === base), rooms.map(r => r.name + ':' + r.shapes.length).join(', '));
+    check('Doodles reach the headset with their colour', rooms.some(r => r.name === name + ' (phone)' && r.drawings.filter(d => d.color === 'red' && d.points.length > 10).length === 2), rooms.map(r => r.drawings.length).join());
     pressSend(); await page.waitForFunction(b => window.__showcase.shapes.length === b, base, { timeout: 15000 }).catch(() => {});
     await page.getByRole('button', { name: 'Back to rooms' }).click(); await page.getByText('(phone edits)').waitFor({ timeout: 5000 }).catch(() => {});
     check('Sending again keeps your phone changes under another name', await page.getByText('(phone edits)').count() === 1);
