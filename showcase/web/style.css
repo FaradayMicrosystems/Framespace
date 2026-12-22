@@ -3,6 +3,7 @@
 [hidden] { display:none !important; }
 html,body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--ink); font:16px/1.4 system-ui,Roboto,sans-serif; overscroll-behavior:none; }
 #view { position:fixed; inset:0; width:100%; height:100%; }
+#cam { position:fixed; inset:0; width:100%; height:100%; object-fit:contain; }
 #ui { z-index:1; position:fixed; inset:0; display:flex; flex-direction:column; pointer-events:none; }
 #ui > * { pointer-events:auto; }
 #stage { position:absolute; inset:0; touch-action:none; }
@@ -35,6 +36,12 @@ small { display:block; font-weight:400; color:var(--dim); font-size:14px; }
 #hint:empty { visibility:hidden; }
 #dock { position:relative; display:flex; gap:6px; padding:8px 8px calc(8px + var(--safe)); background:rgba(11,20,22,.82); flex-wrap:wrap; }
 #dock button { flex:1 0 auto; min-width:72px; padding:0 12px; }
+:root { color-scheme:dark; }
+#chips { position:relative; display:flex; gap:6px; padding:8px 8px 0; overflow-x:auto; background:rgba(11,20,22,.82); scrollbar-width:none; }
+#chips button { flex:none; padding:0 14px; }
+#chips button[aria-pressed=true] { border-color:var(--cyan); color:var(--cyan); }
+#chips .ink { flex:1 0 40px; padding:0; background:var(--ink-c); border:2px solid #6d8583; }
+#chips .ink[aria-pressed=true] { border:4px solid var(--ink); outline:2px solid var(--bg); outline-offset:-6px; }
 #dot { position:absolute; left:50%; top:50%; width:8px; height:8px; margin:-4px; border-radius:50%; background:var(--yellow); box-shadow:0 0 0 2px rgba(0,0,0,.55); pointer-events:none !important; }
 #toast { position:absolute; left:12px; right:12px; top:calc(env(safe-area-inset-top,0px) + 64px); padding:12px 14px; border-radius:10px; background:var(--ink); color:#10201e; font-weight:600; text-align:center; }
 #sheet { position:absolute; inset:0; display:flex; align-items:flex-end; background:rgba(0,0,0,.5); }

@@ -6,9 +6,12 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
+import android.util.SizeF;
 import java.io.IOException;
 import java.io.InputStream;
 
@@ -38,6 +41,7 @@ public class ShareService extends Service {
                 InputStream in = getAssets().open("www/VERSION");
                 try { v = new String(Server.all(in, 100), "UTF-8").trim(); } finally { in.close(); }
                 Server s = new Server(new Server.Files() { public InputStream open(String p) throws IOException { return getAssets().open("www/" + p); } }, v);
+                s.cams = cams();
                 s.start();
                 server = s;
                 running = true;
@@ -46,6 +50,27 @@ public class ShareService extends Service {
         }
         if (server != null) server.lastUsed = System.currentTimeMillis();
         return START_NOT_STICKY;
+    }
+
+    /** How wide each back camera sees, so Showcase can pick the widest. Reads lens data only: no camera is opened, no permission needed. */
+    String cams() {
+        StringBuilder o = new StringBuilder();
+        try {
+            CameraManager m = (CameraManager) getSystemService(CAMERA_SERVICE);
+            for (String id : m.getCameraIdList()) {
+                try {
+                    CameraCharacteristics c = m.getCameraCharacteristics(id);
+                    Integer face = c.get(CameraCharacteristics.LENS_FACING);
+                    float[] f = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
+                    SizeF s = c.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
+                    if (face == null || face != CameraCharacteristics.LENS_FACING_BACK || f == null || f.length == 0 || f[0] <= 0 || s == null || !id.matches("[0-9]+")) continue;
+                    double tan = Math.max(s.getWidth(), s.getHeight()) / 2.0 / f[0];
+                    if (tan < 0.05 || tan > 5) continue;
+                    o.append(o.length() == 0 ? "" : ",").append("{\"id\":\"").append(id).append("\",\"tan\":").append(tan).append("}");
+                } catch (Exception e) { /* skip that camera */ }
+            }
+        } catch (Exception e) { /* Showcase guesses instead */ }
+        return "[" + o + "]";
     }
 
     final Runnable idle = new Runnable() { public void run() {

@@ -17,7 +17,10 @@ navigator.storage?.persist?.().catch(() => {});
 
 let palette = [], customs = [], info = { version: '', native: false };
 let room = null, shapes = [], sel = null, undoStack = [];
-let mode = 'edit';                // place | edit | moveroom | box | height | tape
+let mode = 'edit';                // place | edit | moveroom | box | height | tape | pen
+let wide = null;                  // the wide camera: stand still and look around the real room
+let penColor = 'yellow', stroke = null;
+const PEN_OUT = 1;                // doodles hang this far out from the phone (m)
 let ar = null;                    // the AR session and its tracking state
 let corners = [], tapeStart = null, aim = null;
 
@@ -73,11 +76,11 @@ class Shape {
   }
   get hollow() { return !!this.d.outline?.solids?.length; }
   /** Layer 1 = can be picked but hides nothing: line-only objects, and (in the 3D view) containers, so you can see inside. */
-  hides() { this.solid.layers.set(this.linesOnly || (this.hollow && !ar) ? 1 : 0); }
+  hides() { this.solid.layers.set(this.linesOnly || (this.hollow && !ar && !wide) ? 1 : 0); }
   get half() { return C.scaleOf(this.d.type, this.d.dims).y / 2; }
   get locked() { return !!this.d.pinned; }
-  sync() { this.group.position.fromArray(this.d.position); this.group.quaternion.fromArray(this.d.quaternion); this.group.visible = !this.d.hidden; }
-  store() { this.d.position = this.group.position.toArray(); this.d.quaternion = this.group.quaternion.toArray(); }
+  sync() { this.group.position.fromArray(this.d.position); this.group.quaternion.fromArray(this.d.quaternion); this.group.updateMatrix(); this.group.visible = !this.d.hidden; }
+  store() { this.group.updateMatrix(); this.d.position = this.group.position.toArray(); this.d.quaternion = this.group.quaternion.toArray(); }
   paint() { this.wire.material = lineMat(this === sel ? 0xffffff : C.COLORS[this.d.type], this === sel ? 4 : 2.5); }
   free() { content.remove(this.group); this.solid.geometry.dispose(); }
 }
@@ -105,7 +108,11 @@ function showMarks() {
     const s = label(text); s.position.copy(p[0]).lerp(p[1], 0.5); s.position.y += 0.05; marks.add(s);
   }
   for (const d of room.drawings) {
-    const seg = []; for (let i = 0; i + 1 < d.points.length; i++) seg.push(...d.points[i], ...d.points[i + 1]);
+    const on = d.board ? shapes.find(s => s.d.name === d.board) : null, seg = [];   // whiteboard drawings are stored relative to their board
+    if (d.board && !on) continue;
+    const pt = on ? d.points.map(p => new V3(...p).applyMatrix4(on.group.matrix).toArray()) : d.points;
+    if (on?.d.hidden) continue;
+    for (let i = 0; i + 1 < pt.length; i++) seg.push(...pt[i], ...pt[i + 1]);
     if (seg.length) marks.add(lines(seg, C.PEN[d.color] ?? 0xffffff, 5));
   }
   if (sel) {
@@ -116,7 +123,7 @@ function showMarks() {
 
 // ================================================================ changes: undo + save
 let saveT = 0;
-const snap = () => JSON.stringify({ shapes: room.shapes, measurements: room.measurements });
+const snap = () => JSON.stringify({ shapes: room.shapes, measurements: room.measurements, drawings: room.drawings });
 function before() { undoStack.push(snap()); if (undoStack.length > 40) undoStack.shift(); }
 function changed() { room.edited = true; room.phone_updated = new Date().toISOString(); clearTimeout(saveT); saveT = setTimeout(saveRoom, 400); showMarks(); dock(); }
 async function saveRoom() { clearTimeout(saveT); if (room) await put('room:' + room.id, room).catch(() => toast("Couldn't save. Is the phone's storage full?")); }
@@ -128,26 +135,84 @@ $('undo').onclick = () => {
   Object.assign(room, JSON.parse(undoStack.pop())); showRoom(sel?.d.name); changed();
 };
 addEventListener('pagehide', saveRoom);
-document.addEventListener('visibilitychange', () => { if (document.hidden) saveRoom(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { saveRoom(); if (wide) stopWide(); } });   // let go of the camera when you leave the app
 
 function select(s) { sel = s; shapes.forEach(x => x.paint()); showMarks(); dock(); }
-function addShape(item, at) {
-  before();
+function addShape(item, at, quiet) {
+  if (!quiet) before();
   const names = room.shapes.map(s => s.name), h = C.scaleOf(item.type, item.dims).y, mt = item.outline?.mount;
   const p = at || (aim ? aim.clone() : new V3()), y = mt === 'wall' ? 1.4 : mt === 'ceiling' ? 2.4 - h / 2 : p.y + h / 2;
   const d = { name: C.copyName(item.label, names), type: item.type, dims: { ...item.dims }, orig_dims: { ...item.dims }, position: [p.x, y, p.z], quaternion: [0, 0, 0, 1], outline: structuredClone(item.outline || {}), pinned: false, hidden: false };
   if (item.position) { d.position = item.position; d.quaternion = item.quaternion; }
   room.shapes.push(d); const s = new Shape(d); shapes.push(s);
+  if (quiet) return s;
   select(s); changed(); return s;
 }
 function removeSel() { before(); room.shapes.splice(room.shapes.indexOf(sel.d), 1); sel.free(); shapes.splice(shapes.indexOf(sel), 1); sel = null; changed(); }
-function turnSel(deg) { before(); sel.group.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), deg * Math.PI / 180)); sel.store(); changed(); }
-function liftSel(m) { before(); sel.group.position.y = Math.max(sel.half, sel.group.position.y + m); sel.store(); changed(); }
+// ---------------------------------------------------------------- stacks ride along
+const down = new THREE.Raycaster(); down.layers.enable(1);
+/** Is r standing on base's real 3D shape? Checks its middle and four spots around it, so things that hang over an edge count too. */
+function standsOn(base, r) {
+  const b = shapes.find(s => s.d === base), t = shapes.find(s => s.d === r); if (!b || !t) return false;
+  const h = C.scaleOf(r.type, r.dims).multiplyScalar(0.35);
+  content.updateMatrixWorld(true);
+  return [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]].some(([x, z]) => {
+    const p = new V3(x * h.x, 0, z * h.z).applyQuaternion(t.group.quaternion).add(t.group.position); p.y = t.group.position.y - t.half + 0.03;
+    down.set(content.localToWorld(p), new V3(0, -1, 0)); down.far = 0.06;
+    return down.intersectObject(b.solid).length > 0;
+  });
+}
+/** Picks up s with everything on it. Call the result after moving s and the stack follows; .shapes = what rides. */
+function carry(s) {
+  const on = C.ridersOf(room.shapes, s.d, standsOn).map(d => shapes.find(x => x.d === d));
+  s.group.updateMatrix(); const inv = s.group.matrix.clone().invert(), rel = on.map(r => { r.group.updateMatrix(); return inv.clone().multiply(r.group.matrix); });
+  const go = () => { s.group.updateMatrix(); on.forEach((r, i) => { s.group.matrix.clone().multiply(rel[i]).decompose(r.group.position, r.group.quaternion, new V3()); }); };
+  go.shapes = on; go.store = () => { go(); s.store(); on.forEach(r => r.store()); };
+  return go;
+}
+const spin = (s, a) => s.group.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), a));
+function turnSel(deg) { before(); const c = carry(sel); spin(sel, deg * Math.PI / 180); c.store(); changed(); }
+function liftSel(m) { before(); const c = carry(sel); sel.group.position.y = Math.max(sel.half, sel.group.position.y + m); c.store(); changed(); }
+function copySel() {
+  before(); const all = [sel, ...carry(sel).shapes], dx = C.scaleOf(sel.d.type, sel.d.dims).x + 0.1;
+  const made = all.map(s => { const p = [...s.d.position]; p[0] += dx; return addShape({ ...s.d, label: s.d.name, position: p, quaternion: [...s.d.quaternion] }, null, true); });
+  select(made[0]); changed();
+}
 
 // ================================================================ touch
 const ray = new THREE.Raycaster(); ray.layers.enable(1);
 const pts = new Map(); let drag = null, tapAt = null, pinch = null;
-const orbit = { yaw: 0.7, pitch: 0.6, dist: 6, c: new V3(0, 0.5, 0) };
+const orbit = { yaw: 0.7, pitch: 0.6, dist: 6, c: new V3(0, 0.5, 0), inside: false, fov: 60, view: 'Whole room' };
+// Camera angles in the 3D view: [direction round the room, height angle]. Inside = stand in a corner with an extra-wide lens.
+const VIEWS = { 'Whole room': [0.7, 0.6], Top: [0, Math.PI / 2 - 0.001], Front: [0, 0.05], Back: [Math.PI, 0.05], Left: [-Math.PI / 2, 0.05], Right: [Math.PI / 2, 0.05], Inside: null };
+const INSIDE_FOV = 105;
+function roomPoints() {
+  const b = new THREE.Box3(); content.updateMatrixWorld(true);
+  shapes.forEach(s => { if (!s.d.hidden) b.expandByObject(s.solid); });
+  for (const m of [...room.measurements, ...room.drawings.filter(d => !d.board)]) for (const p of m.points) b.expandByPoint(new V3(...p));
+  if (b.isEmpty()) b.set(new V3(-2, 0, -2), new V3(2, 1, 2));
+  const { min: a, max: z } = b;
+  return { b, pts: [a.x, z.x].flatMap(x => [a.y, z.y].flatMap(y => [a.z, z.z].map(w => new V3(x, y, w)))) };
+}
+function viewFrom(name) {
+  const { b, pts: p } = roomPoints(), v = VIEWS[name]; orbit.view = name; orbit.inside = !v;
+  if (v) {
+    [orbit.yaw, orbit.pitch] = v; b.getCenter(orbit.c); orbit.fov = 60;
+    const dir = new V3(Math.cos(v[1]) * Math.sin(v[0]), Math.sin(v[1]), Math.cos(v[1]) * Math.cos(v[0])), ty = Math.tan(Math.PI / 6) * 0.72;   // 0.72: clear of the buttons
+    orbit.dist = THREE.MathUtils.clamp(C.fitDistance(p, orbit.c, dir, Math.tan(Math.PI / 6) * innerWidth / innerHeight * 0.92, ty), 1, 150);
+  } else {                     // back in the corner, eye height, looking across the room
+    orbit.eye = new V3(b.max.x + 0.4, 1.6, b.max.z + 0.4); orbit.fov = INSIDE_FOV;
+    const m = b.getCenter(new V3()).sub(orbit.eye); orbit.look = [Math.atan2(-m.x, -m.z), THREE.MathUtils.clamp(Math.atan2(m.y, Math.hypot(m.x, m.z)), -0.6, 0.3)];
+  }
+  resize(); dock();
+}
+/** fov = the wide side of the view on a sideways phone, the tall side on an upright one. */
+function aimCamera() {
+  const { yaw, pitch, dist, c } = orbit;
+  if (orbit.inside) { camera.position.copy(orbit.eye); camera.rotation.set(orbit.look[1], orbit.look[0], 0, 'YXZ'); }
+  else { camera.position.set(c.x + dist * Math.cos(pitch) * Math.sin(yaw), c.y + dist * Math.sin(pitch), c.z + dist * Math.cos(pitch) * Math.cos(yaw)); camera.lookAt(c); }
+  camera.updateMatrixWorld();
+}
 function eyeCam() { return ar ? ar.cam : camera; }
 function fingerRay(e) { ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), eyeCam()); return ray; }
 /** What you tapped. Things inside a container win over the container itself. */
@@ -161,9 +226,9 @@ function onFloor(r, y) {       // content-local point where a world ray meets th
 }
 const REACH = 1.2;             // dragging lifts things onto benches and shelves this much higher, not onto a container's roof
 /** What a dragged object should stand on: the first flat top under your finger, or the floor. */
-function standPoint(e, s, base) {
+function standPoint(e, s, base, riders = []) {
   const r = fingerRay(e);
-  for (const h of r.intersectObjects(shapes.filter(x => x !== s && !x.d.hidden).map(x => x.solid))) {
+  for (const h of r.intersectObjects(shapes.filter(x => x !== s && !x.d.hidden && !riders.includes(x)).map(x => x.solid))) {
     const p = content.worldToLocal(h.point.clone());
     if (p.y > 0.02 && p.y <= base + REACH && Math.abs(h.face.normal.clone().transformDirection(h.object.matrixWorld).y) > 0.9) return p;
   }
@@ -177,23 +242,27 @@ stage.addEventListener('pointerdown', e => {
   if (pts.size === 1) {
     tapAt = { x: e.clientX, y: e.clientY, t: performance.now() };
     drag = null;
+    if (mode === 'pen') { tapAt = null; penStart(e); return; }
     if (mode === 'edit') {
       const s = sel;             // the selected object can be dragged even when something is in front of it
       if (s && !s.locked && fingerRay(e).intersectObject(s.solid).length) drag = { s, snap: snap(), moved: false, base: s.group.position.y - s.half, keepY: !!s.d.outline?.mount && s.d.outline.mount !== 'wallfloor' };
-      if (drag) { const at = drag.keepY ? onFloor(fingerRay(e).ray, s.group.position.y) : standPoint(e, s, drag.base); drag.off = at ? new V3(s.group.position.x - at.x, 0, s.group.position.z - at.z) : new V3(); if (drag.off.length() > 3) drag.off.set(0, 0, 0); }
+      if (drag) { drag.carry = carry(s); const at = drag.keepY ? onFloor(fingerRay(e).ray, s.group.position.y) : standPoint(e, s, drag.base, drag.carry.shapes); drag.off = at ? new V3(s.group.position.x - at.x, 0, s.group.position.z - at.z) : new V3(); if (drag.off.length() > 3) drag.off.set(0, 0, 0); }
     } else if (mode === 'moveroom') { const p = worldFloor(e); drag = p && { room: true, last: p }; }
-  } else { tapAt = null; pinch = two(); if (drag && !drag.moved) drag = null; }
+  } else { tapAt = null; pinch = two(); if (stroke) penEnd(stroke.points.length < 6); if (drag && !drag.moved) drag = null; }
 });
 function two() { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), a: Math.atan2(b.y - a.y, b.x - a.x), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
 function worldFloor(e) { const p = onFloor(fingerRay(e).ray, 0); return p && content.localToWorld(p); }
 stage.addEventListener('pointermove', e => {
   const p = pts.get(e.pointerId); if (!p) return;
   const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+  if (stroke) { if (pts.size === 1) for (const x of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) penTo(x); return; }
   if (tapAt && Math.hypot(p.x - tapAt.x, p.y - tapAt.y) > 10) tapAt = null;
   if (pts.size === 2 && pinch) {
     const n = two(); let da = n.a - pinch.a; da = Math.atan2(Math.sin(da), Math.cos(da));
     if (ar && mode === 'moveroom') turnRoom(-da);
-    else if (ar && mode === 'edit' && sel && !sel.locked) { if (!pinch.on) { before(); pinch.on = true; } sel.group.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), -da)); sel.store(); }
+    else if (ar && mode === 'edit' && sel && !sel.locked) { if (!pinch.on) { before(); pinch.on = carry(sel); } spin(sel, -da); pinch.on.store(); }
+    else if (wide) { wide.lens.tan = THREE.MathUtils.clamp(wide.lens.tan * pinch.d / n.d, 0.3, 3); wide.tuned = true; resize(); }
+    else if (!ar && orbit.inside) { orbit.fov = THREE.MathUtils.clamp(orbit.fov * pinch.d / n.d, 30, 125); resize(); }
     else if (!ar) {
       orbit.dist = THREE.MathUtils.clamp(orbit.dist * pinch.d / n.d, 0.5, 60);
       const k = orbit.dist / innerHeight * 1.2, f = new V3(Math.sin(orbit.yaw), 0, Math.cos(orbit.yaw)), r = new V3(f.z, 0, -f.x);
@@ -203,20 +272,25 @@ stage.addEventListener('pointermove', e => {
   }
   if (tapAt || pts.size !== 1) return;
   if (drag?.s) {
-    const s = drag.s, at = drag.keepY ? onFloor(fingerRay(e).ray, s.group.position.y) : standPoint(e, s, drag.base);
+    const s = drag.s, at = drag.keepY ? onFloor(fingerRay(e).ray, s.group.position.y) : standPoint(e, s, drag.base, drag.carry.shapes);
     if (!at) return;
     if (!drag.moved) { undoStack.push(drag.snap); drag.moved = true; }
     const g = v => Math.round(v * 100) / 100;         // 1 cm grid, like the headset
     s.group.position.set(g(at.x + drag.off.x), drag.keepY ? s.group.position.y : Math.max(0, at.y) + s.half, g(at.z + drag.off.z));
+    drag.carry();
     if (s.tag) { s.tag.position.copy(s.group.position); s.tag.position.y += s.half + 0.12; }
   } else if (drag?.room) { const q = worldFloor(e); if (q) { content.position.x += q.x - drag.last.x; content.position.z += q.z - drag.last.z; content.updateMatrixWorld(true); drag.last = q; ar.rel = null; } }
-  else if (!ar) { orbit.yaw -= dx * 0.006; orbit.pitch = THREE.MathUtils.clamp(orbit.pitch + dy * 0.006, 0.05, 1.5); }
+  else if (wide) { const k = 2 * Math.atan(Math.tan(camera.fov * Math.PI / 360)) / innerHeight; wide.yaw += dx * k; wide.tilt = THREE.MathUtils.clamp(wide.tilt + dy * k, -0.5, 0.5); wide.tuned = true; }   // line it up by hand
+  else if (!ar && orbit.inside) { orbit.look[0] += dx * 0.005; orbit.look[1] = THREE.MathUtils.clamp(orbit.look[1] + dy * 0.005, -1.5, 1.5); }
+  else if (!ar) { orbit.yaw -= dx * 0.006; orbit.pitch = THREE.MathUtils.clamp(orbit.pitch + dy * 0.006, 0.05, 1.57); }
 });
 function lift(e) {
   if (!pts.delete(e.pointerId)) return;
+  if (stroke) penEnd();
   if (pinch?.on) changed();
+  if (pinch && wide?.tuned) keepLens();
   pinch = null;
-  if (drag?.s && drag.moved) { drag.s.store(); changed(); }
+  if (drag?.s && drag.moved) { drag.carry.store(); changed(); }
   drag = null;
   if (tapAt && pts.size === 0 && e.type === 'pointerup' && performance.now() - tapAt.t < 600) tap(e);
   tapAt = null;
@@ -225,6 +299,23 @@ stage.addEventListener('pointerup', lift); stage.addEventListener('pointercancel
 $('ui').addEventListener('beforexrselect', e => e.preventDefault());
 function turnRoom(a) { const c = aim ? content.localToWorld(aim.clone()) : content.position.clone(), q = new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), a); content.position.sub(c).applyQuaternion(q).add(c); content.quaternion.premultiply(q); content.updateMatrixWorld(true); ar.rel = null; }
 const buzz = (ms = 15) => navigator.vibrate?.(ms);
+
+// ================================================================ pen: doodle on the screen, it stays in the room
+/** Where a finger draws: on a sheet of glass 1 m out from the camera. In the outside 3D views, level with the middle of the room. */
+function penPoint(e) {
+  const cam = eyeCam(), r = fingerRay(e).ray, f = new V3(0, 0, -1).transformDirection(cam.matrixWorld), out = ar || wide || orbit.inside ? PEN_OUT : orbit.dist;
+  return content.worldToLocal(r.origin.clone().addScaledVector(r.direction, out / r.direction.dot(f)));
+}
+function penStart(e) { stroke = { color: penColor, width: 0.005, points: [], board: '' }; penTo(e); }
+function penTo(e) {
+  const p = penPoint(e), last = stroke.points.at(-1), gap = ar || wide || orbit.inside ? 0.004 : orbit.dist * 0.004;
+  if (!last || p.distanceTo(new V3(...last)) >= gap) stroke.points.push(p.toArray());
+}
+function penEnd(drop) {
+  const s = stroke; stroke = null; if (drop || !s.points.length) return;
+  if (s.points.length === 1) s.points.push([s.points[0][0], s.points[0][1] + 0.004, s.points[0][2]]);   // a tap leaves a dot
+  before(); room.drawings.push(s); changed();
+}
 
 function tap(e) {
   if (mode === 'edit') return select(pick(e));
@@ -255,30 +346,37 @@ const HINT = {
   box: () => corners.length === 0 ? 'Aim the dot at a bottom corner. Tap.' : corners.length < 3 ? 'Go round the object. Tap each corner.' : 'Tap the first corner again to close it.',
   height: () => 'Tilt up to the top edge. Tap to set the height.',
   tape: () => tapeStart ? 'Aim at the other end. Tap.' : 'Aim at one end. Tap.',
-  edit: () => room && !room.shapes.length ? 'This room is empty. Tap Add.' : '',
+  pen: () => ar || wide ? 'Draw on the screen. It stays 1 m out from the phone.' : orbit.inside ? 'Draw on the screen. It stays 1 m out.' : 'Draw on the screen. It lands level with the middle of the room.',
+  edit: () => room && !room.shapes.length ? 'This room is empty. Tap Add.' : wide && !sel ? (wide.sensor ? 'Stand still and look around. ' : '') + 'Lines off? Drag to line up, pinch to resize.' : '',
 };
 function setMode(m, keep) {
-  mode = m; if (!keep) corners = []; tapeStart = null; wipe(draft);
+  mode = m; stroke = null; if (!keep) corners = []; tapeStart = null; wipe(draft);
   if (m !== 'edit' && sel) select(null);
   dock();
 }
 function dock() {
   const d = $('dock'); d.replaceChildren(); $('home').hidden = !!room; $('bar').hidden = d.hidden = $('hint').hidden = !room;
-  if (!room) return;
+  if (!room) { $('chips').hidden = true; return; }
   $('title').textContent = room.name;
   const add = (...a) => d.append(btn(...a));
+  const chips = $('chips'); chips.replaceChildren(); chips.hidden = true;
+  if (mode === 'pen') { chips.hidden = false; for (const [k, c] of Object.entries(C.PEN)) { const b = el('button', { className: 'ink', ariaLabel: k, ariaPressed: String(k === penColor), onclick: () => { penColor = k; dock(); } }); b.style.setProperty('--ink-c', '#' + c.toString(16).padStart(6, '0')); chips.append(b); } }
+  else if (!ar && !wide && !sel && mode === 'edit') { chips.hidden = false; for (const v of Object.keys(VIEWS)) { const b = btn(v, () => viewFrom(v)); b.ariaPressed = String(v === orbit.view); chips.append(b); } }
   if (sel) {
     if (!sel.locked) { add('↺ 15°', () => turnSel(15)); add('↻ 15°', () => turnSel(-15)); add('Up', () => liftSel(0.05)); add('Down', () => liftSel(-0.05)); }
-    add('Copy', () => addShape({ ...sel.d, label: sel.d.name, position: null }, sel.group.position.clone().add(new V3(C.scaleOf(sel.d.type, sel.d.dims).x + 0.1, -sel.half, 0))));
+    add('Copy', copySel);
     add('Save', () => saveCustom({ label: sel.d.name, type: sel.d.type, dims: sel.d.dims, outline: sel.d.outline }).then(() => toast('Saved to Custom objects.')));
     add('Delete', removeSel, 'bad'); add('Done', () => select(null), 'go');
   } else if (mode === 'place') add('Leave AR', endAR);
   else if (mode === 'edit') {
-    if (!ar) add('View in AR', startAR, 'go');
-    add('Add', addSheet);
-    if (ar) { add('Box it', () => setMode('box')); add('Tape', () => setMode('tape')); add('Move room', () => setMode('moveroom')); add('Leave AR', endAR); }
+    if (wide) { add('Walk (AR)', wideToAR, 'go'); if (wide.lenses.length > 1) add('Next lens', nextLens); }
+    else if (!ar) add('View in AR', () => startAR(), 'go');
+    add('Add', addSheet); add('Pen', () => setMode('pen'));
+    if (ar) { add('Wide', startWide); add('Box it', () => setMode('box')); add('Tape', () => setMode('tape')); add('Move room', () => setMode('moveroom')); add('Leave AR', endAR); }
+    else if (wide) add('Leave', stopWide);
     else if (info.native) add('Send', sendRoom);
   } else {
+    if (mode === 'pen' && room.drawings.length) add('Clear drawings', () => { before(); room.drawings = []; changed(); });
     if (mode === 'box' && corners.length >= 3) add('Close shape', () => setMode('height', true), 'go');
     add(mode === 'box' || mode === 'height' ? 'Cancel' : 'Done', () => setMode('edit'));
   }
@@ -292,25 +390,98 @@ const row = (...b) => el('div', { className: 'row' }, ...b);
 function field(name, value, props = {}) { const i = el('input', { value, ...props }); return [el('label', { textContent: name }, i), i]; }
 
 // ================================================================ AR
-async function startAR() {
+async function startAR(resume) {
   if (!await navigator.xr?.isSessionSupported?.('immersive-ar').catch(() => false)) return toast("This phone's browser can't run AR. Use Chrome, and install Google Play Services for AR.");
   try {
     const session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay', 'anchors'], domOverlay: { root: $('ui') } });
-    const a = { session, cam: new THREE.PerspectiveCamera(), hit: null, floor: null, anchor: null, rel: null };
+    const a = { session, cam: new THREE.PerspectiveCamera(), hit: null, floor: null, anchor: null, rel: null, resume };
     session.addEventListener('end', () => {
       if (ar === a) ar = null;
       shapes.forEach(s => s.hides());
       $('dot').hidden = true; reticle.visible = false; floorGrid.visible = true; aim = null;
       content.position.set(0, 0, 0); content.quaternion.identity(); content.visible = true; content.updateMatrixWorld(true);
-      setMode('edit'); resize(); saveRoom();
+      setMode('edit'); resize(); saveRoom(); a.after?.();
     });
     await renderer.xr.setSession(session);
     const viewer = await session.requestReferenceSpace('viewer');
     a.source = await session.requestHitTestSource({ space: viewer });
     ar = a; shapes.forEach(s => s.hides()); floorGrid.visible = false; content.visible = false; $('dot').hidden = false;
     setMode('place');
-  } catch (err) { renderer.xr.getSession()?.end().catch(() => {}); toast(`AR didn't start: ${err.message}`); }
+  } catch (err) { stopSensor(); renderer.xr.getSession()?.end().catch(() => {}); toast(`AR didn't start: ${err.message}`); }
 }
+
+// ================================================================ wide camera
+// Chrome's AR can't choose a lens, so this swaps AR for the phone's widest camera, seen from the spot where you stood.
+// The motion sensors follow where you look. They can't follow walking: that's what AR is for.
+const sensor = { q: null };
+function onSensor(e) { if (e.beta !== null && e.beta !== undefined) sensor.q = C.phoneQuaternion(e.alpha || 0, e.beta, e.gamma || 0, screen.orientation?.angle || 0); }
+function startSensor() { sensor.q = null; addEventListener('deviceorientation', onSensor); }
+function stopSensor() { removeEventListener('deviceorientation', onSensor); sensor.q = null; }
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function startWide() {
+  if (!navigator.mediaDevices?.getUserMedia) return toast("This browser can't open the camera.");
+  const a = ar; if (!a || a.widening) return; a.widening = true; startSensor();
+  for (let i = 0; i < 10 && !sensor.q; i++) await wait(50);
+  if (ar !== a) return stopSensor();
+  // Same moment, both ways of knowing where the phone points: the difference turns sensor readings into room directions.
+  const m = content.matrixWorld.clone().invert().multiply(a.cam.matrixWorld), eye = new V3(), q = new THREE.Quaternion(); m.decompose(eye, q, new V3());
+  const yaw = sensor.q ? C.yawOf(q.clone().multiply(sensor.q.clone().invert())) : 0;
+  a.after = () => openWide({ eye, still: q, yaw, tilt: 0, sensor: !!sensor.q, lenses: [], lens: { tan: 1.2 }, stream: null });
+  endAR();
+}
+async function getCam(video) {
+  for (let i = 0; ; i++) {               // AR can take a moment to let go of the camera
+    try { return await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 1920 }, height: { ideal: 1440 }, ...video } }); }
+    catch (e) { if (i > 5 || !['NotReadableError', 'AbortError'].includes(e.name)) throw e; await wait(350); }
+  }
+}
+async function openWide(w) {
+  wide = w; shapes.forEach(s => s.hides()); floorGrid.visible = false; $('cam').hidden = false; resize(); dock();
+  try {
+    w.stream = await getCam({ facingMode: 'environment' });     // asks permission; lens names are hidden until then
+    if (wide !== w) return cut(w);
+    w.tuning = await get('lenses') || {};
+    w.lenses = C.rankLenses(await navigator.mediaDevices.enumerateDevices(), info.cams);
+    const last = w.tuning.last; await useLens(w, w.lenses.find(l => l.key === last) || w.lenses[0]);
+    if (wide === w && w.lens.tan < 0.8) toast(w.lenses.length > 1 ? 'Not wide enough? Tap Next lens.' : 'This phone only gives Chrome its normal lens, so this is as wide as it goes.');
+  } catch (e) {
+    cut(w); if (wide !== w) return;
+    stopWide(); toast(e.name === 'NotAllowedError' ? 'Showcase needs the camera for this. Allow it in Chrome: the icon left of the address > Permissions.' : `The wide camera didn't open: ${e.message}`);
+  }
+}
+function cut(w) { w.stream?.getTracks().forEach(t => t.stop()); w.stream = null; }
+async function useLens(w, lens) {
+  if (lens && w.stream?.getVideoTracks()[0].getSettings().deviceId !== lens.deviceId) { cut(w); w.stream = await getCam({ deviceId: { exact: lens.deviceId } }); }
+  if (wide !== w) return cut(w);
+  const t = w.stream.getVideoTracks()[0], z = t.getCapabilities?.().zoom;
+  let tan = lens?.tan || 0.67;
+  if (z?.min < 1) { await t.applyConstraints({ advanced: [{ zoom: z.min }] }).then(() => { tan /= z.min; }, () => {}); }   // some phones hide the ultrawide behind "0.5x"
+  w.lens = { key: lens?.key || 'camera', deviceId: lens?.deviceId, tan: w.tuning[lens?.key] || tan }; w.tuned = false;
+  const v = $('cam'); v.srcObject = w.stream; await v.play().catch(() => {}); resize(); dock();
+}
+async function nextLens() {
+  const w = wide, i = w.lenses.findIndex(l => l.deviceId === w.lens.deviceId), l = w.lenses[(i + 1) % w.lenses.length]; if (w.busy) return; w.busy = true;
+  try { await useLens(w, l); w.tuning.last = l.key; await put('lenses', w.tuning); toast(`Lens ${w.lenses.indexOf(l) + 1} of ${w.lenses.length}. Showcase remembers it.`); }
+  catch (e) { toast(`That lens didn't open: ${e.message}`); await useLens(w, w.lenses[Math.max(0, i)]).catch(() => stopWide()); }
+  w.busy = false;
+}
+function keepLens() { if (wide.lens.key) { wide.tuning ||= {}; wide.tuning[wide.lens.key] = wide.lens.tan; put('lenses', wide.tuning).catch(() => {}); } }
+function wideQuat(w) {
+  const q = w.sensor && sensor.q ? new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), w.yaw).multiply(sensor.q) : new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), w.yaw).multiply(w.still);
+  return q.multiply(new THREE.Quaternion().setFromAxisAngle(new V3(1, 0, 0), w.tilt));
+}
+function stopWide(keepSensor) {
+  const w = wide; if (!w) return; wide = null; cut(w); if (keepSensor !== true) stopSensor();
+  $('cam').hidden = true; $('cam').srcObject = null; floorGrid.visible = true; shapes.forEach(s => s.hides()); setMode('edit'); resize();
+}
+/** Back to AR with the room still where it was, as long as you haven't walked off. */
+async function wideToAR() { const w = wide; stopWide(true); await wait(300); await startAR(w); }
+/** The whole picture is shown (not cropped), so the view is as wide as the lens. */
+function wideFov() {
+  const v = $('cam'), vw = v.videoWidth || 3, vh = v.videoHeight || 4, k = Math.min(innerWidth / vw, innerHeight / vh), f = Math.max(vw, vh) * k / 2 / wide.lens.tan;
+  return 2 * Math.atan(innerHeight / 2 / f) * 180 / Math.PI;
+}
+$('cam').onresize = () => resize();
 function endAR() { ar?.session.end().catch(() => {}); }
 function placeRoom() {
   if (!ar?.hit) return toast('No floor found yet. Move the phone slowly over it.');
@@ -334,11 +505,21 @@ function arFrame(frame) {
       else { const m = A.multiply(ar.rel), q = new THREE.Quaternion(), p = new V3(); m.decompose(p, q, new V3()); content.position.copy(p); content.rotation.set(0, new THREE.Euler().setFromQuaternion(q, 'YXZ').y, 0); content.updateMatrixWorld(true); }
     }
   }
+  if (ar.resume && !pose.emulatedPosition) {       // coming back from the wide camera: you're on the same spot, so the room is too
+    const w = ar.resume; ar.resume = null;
+    const q = new THREE.Quaternion().setFromRotationMatrix(cam.matrixWorld).multiply(wideQuat(w).invert()); stopSensor();
+    content.rotation.set(0, C.yawOf(q), 0); content.position.setFromMatrixPosition(cam.matrixWorld).sub(w.eye.clone().applyQuaternion(content.quaternion)); content.visible = true; content.updateMatrixWorld(true);
+    ar.floor = content.position.y; ar.rel = null; ar.settle = ar.wantAnchor = true; setMode('edit');
+  }
   ar.hit = null; let any = null;
   for (const r of frame.getHitTestResults(ar.source)) {
     const hp = r.getPose(ref); if (!hp) continue;
     const m = new THREE.Matrix4().fromArray(hp.transform.matrix); any ||= m;
     if (new V3().setFromMatrixColumn(m, 1).normalize().y > 0.85) { ar.hit = { m, r }; break; }
+  }
+  if (ar.settle && ar.hit) {             // then sit it exactly on the real floor, unless that's a bench or a table
+    const y = new V3().setFromMatrixPosition(ar.hit.m).y;
+    if (Math.abs(y - content.position.y) < 0.2) { content.position.y = y; content.updateMatrixWorld(true); ar.floor = y; ar.rel = null; ar.settle = false; }
   }
   if (ar.wantAnchor && ar.hit) {         // keeps the room put as tracking improves; can only be made inside a frame
     ar.wantAnchor = false; const a = ar;
@@ -361,6 +542,7 @@ let tagS = null;
 function drawDraft() {
   if (tagS) draft.remove(tagS);   // kept, not thrown away
   wipe(draft);
+  if (stroke?.points.length > 1) { const v = []; for (let i = 0; i + 1 < stroke.points.length; i++) v.push(...stroke.points[i], ...stroke.points[i + 1]); draft.add(lines(v, C.PEN[stroke.color], 5)); }
   if (mode === 'tape' && tapeStart && aim) { draft.add(lines([...tapeStart.toArray(), ...aim.toArray()], 0xffe14d, 4)); tag(C.fmt(tapeStart.distanceTo(aim), room.units), tapeStart.clone().lerp(aim, 0.5)); }
   if (mode !== 'box' && mode !== 'height') return;
   const v = [], n = corners.length, edge = (a, b) => v.push(...a.toArray(), ...b.toArray());
@@ -405,7 +587,7 @@ function addSheet() {
   const draw = () => {
     const all = [...customs.map(c => ({ ...c, cat: 'Custom' })), ...palette], t = q.value.trim().toLowerCase();
     const hit = all.filter(p => (pickCat.value === 'All' || p.cat === pickCat.value) && p.label.toLowerCase().includes(t));
-    list.replaceChildren(...hit.map(p => { const b = btn(p.label, () => { closeSheet(); addShape(p, ar ? null : orbit.c.clone().setY(0)); }); b.append(el('small', { textContent: C.fmtDims(p.type, p.dims, room.units) })); return el('div', { className: 'item' }, b); }));
+    list.replaceChildren(...hit.map(p => { const b = btn(p.label, () => { closeSheet(); addShape(p, ar ? null : wide ? onFloor({ origin: camera.position.clone(), direction: new V3(0, 0, -1).transformDirection(camera.matrixWorld) }, 0) : orbit.inside ? roomPoints().b.getCenter(new V3()).setY(0) : orbit.c.clone().setY(0)); }); b.append(el('small', { textContent: C.fmtDims(p.type, p.dims, room.units) })); return el('div', { className: 'item' }, b); }));
     if (!hit.length) list.append(el('p', { className: 'empty', textContent: pickCat.value === 'Custom' && !t ? 'No custom objects yet. In AR, tap Box it to make one.' : 'Nothing matches.' }));
   };
   q.oninput = pickCat.onchange = draw; draw();
@@ -441,7 +623,7 @@ async function poll() {
   try {
     const d = await hs('/fs/rooms'), was = lan.ok; lan.ok = true; lan.fails = 0;
     const changedList = JSON.stringify(d.rooms) !== JSON.stringify(lan.rooms); lan.rooms = d.rooms;
-    if (d.drop.seq > lan.seq) { lan.seq = d.drop.seq; await saveLan(); await pull(d.drop.id, !ar && $('sheet').hidden); }
+    if (d.drop.seq > lan.seq) { lan.seq = d.drop.seq; await saveLan(); await pull(d.drop.id, !ar && !wide && $('sheet').hidden); }
     if (!was || changedList) home();
   } catch (e) {
     if (e.status === 401) { lan.ok = false; lan.code = ''; await saveLan(); home(); toast('The headset has a new code. Connect again.'); }
@@ -491,13 +673,12 @@ async function home() {
 }
 async function openRoom(id) {
   if (room) await saveRoom();
+  if (wide) stopWide();
   if (ar) { const s = ar.session; await new Promise(ok => { s.addEventListener('end', ok, { once: true }); endAR(); }); }
-  const r = await get('room:' + id); if (!r) return; room = r; undoStack = []; mode = 'edit'; corners = []; showRoom(); content.updateMatrixWorld(true);
-  const b = new THREE.Box3(); shapes.forEach(s => b.expandByObject(s.solid));
-  if (b.isEmpty()) { orbit.c.set(0, 0.5, 0); orbit.dist = 6; } else { b.getCenter(orbit.c); orbit.dist = THREE.MathUtils.clamp(b.getSize(new V3()).length() * 1.3, 2, 50); }
+  const r = await get('room:' + id); if (!r) return; room = r; undoStack = []; mode = 'edit'; corners = []; showRoom(); viewFrom('Whole room');
 }
-$('back').onclick = async () => { if (ar) return endAR(); await saveRoom(); room = null; undoStack = []; showRoom(); home(); };
-$('title').onclick = () => { if (room && !ar) roomSheet(room); };
+$('back').onclick = async () => { if (wide) return stopWide(); if (ar) return endAR(); await saveRoom(); room = null; undoStack = []; showRoom(); home(); };
+$('title').onclick = () => { if (room && !ar && !wide) roomSheet(room); };
 function roomSheet(r) {
   const [l, i] = field('Room name', r.name, { maxLength: 60 });
   sheet('Room', l, row(btn('Save name', async () => { r.name = i.value.trim() || r.name; r.edited = true; if (room?.id === r.id) room.name = r.name; await put('room:' + r.id, r); closeSheet(); dock(); home(); }, 'go')), row(btn('Save as a file', () => download(r)), btn('Delete', () => sheet(`Delete ${r.name}?`, el('p', { textContent: 'This removes it from this phone only. It can\'t be undone.' }), row(btn('Keep it', closeSheet), btn('Delete', async () => { clearTimeout(saveT); if (room?.id === r.id) { room = null; showRoom(); } await del('room:' + r.id); closeSheet(); home(); }, 'bad'))), 'bad')));
@@ -512,13 +693,13 @@ $('import').onclick = () => $('file').click();
 $('file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; let r = null; try { r = C.readRoom(JSON.parse(await f.text())); } catch {} if (!r) return toast("That isn't a Framespace room file."); await keep(r); openRoom(r.id); };
 
 // ================================================================ frames
-function resize() { if (renderer.xr.isPresenting) return; renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+function resize() { if (renderer.xr.isPresenting) return; renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.fov = wide ? wideFov() : orbit.fov; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize);
 let lastHint = null;
 renderer.setAnimationLoop((t, frame) => {
   if (!room) { if (!renderer.xr.isPresenting) return; }
   if (ar && frame) arFrame(frame);
-  if (!ar) { const { yaw, pitch, dist, c } = orbit; camera.position.set(c.x + dist * Math.cos(pitch) * Math.sin(yaw), c.y + dist * Math.sin(pitch), c.z + dist * Math.cos(pitch) * Math.cos(yaw)); camera.lookAt(c); camera.updateMatrixWorld(); }
+  if (wide) { camera.position.copy(wide.eye); camera.quaternion.copy(wideQuat(wide)); camera.updateMatrixWorld(); } else if (!ar) aimCamera();
   if (room) {
     const boxing = mode === 'box' || mode === 'height';        // the room's lines would only be in the way
     marks.visible = !boxing; for (const s of shapes) s.group.visible = !s.d.hidden && !boxing;
@@ -541,4 +722,4 @@ renderer.setAnimationLoop((t, frame) => {
   if (info.native) { poll(); setInterval(poll, 3000); }
   document.documentElement.dataset.ready = '1';
 })();
-window.__showcase = { THREE, C, renderer, get room() { return room; }, get shapes() { return shapes; }, get mode() { return mode; }, get ar() { return ar; }, get customs() { return customs; }, get sel() { return sel; }, get aim() { return aim; }, get corners() { return corners; }, content, camera, lan, orbit, select };
+window.__showcase = { THREE, C, renderer, get room() { return room; }, get shapes() { return shapes; }, get mode() { return mode; }, get ar() { return ar; }, get customs() { return customs; }, get sel() { return sel; }, get aim() { return aim; }, get corners() { return corners; }, content, camera, lan, orbit, select, get wide() { return wide; }, get stroke() { return stroke; }, viewFrom, carry, addShape, marks };

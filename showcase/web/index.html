@@ -10,6 +10,7 @@
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
 </head>
 <body>
+<video id="cam" muted playsinline hidden></video>
 <canvas id="view"></canvas>
 <div id="ui">
   <div id="stage" aria-label="Room view"></div>
@@ -37,6 +38,7 @@
   </section>
 
   <p id="hint" role="status"></p>
+  <div id="chips" hidden></div>
   <nav id="dock"></nav>
   <div id="toast" role="status" hidden></div>
   <div id="sheet" hidden><div id="panel" role="dialog"></div></div>
