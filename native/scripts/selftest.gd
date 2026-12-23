@@ -53,7 +53,7 @@ func run(m) -> void:
 	check("Yamaha XSR900 GP replaces the old motorcycle", labels.has("Yamaha XSR900 GP") and not labels.has("Motorcycle"))
 	var c20 = main.PALETTE[labels.find("20ft container")]
 	check("20ft container is 6058 x 2438 x 2591 mm outside", is_equal_approx(c20.dims.x, 6.058) and is_equal_approx(c20.dims.y, 2.591), str(c20.dims))
-	check("Palette loaded from objects.csv (159 objects, in 11 categories; v0.53a: tool trays gone, the chest replaces them)", main.PALETTE.size() == 159 and main.categories().size() == 11 and main.PALETTE[0].cat == "Pallets & boxes", str(main.PALETTE.size()))
+	check("Palette loaded from objects.csv (160 objects, in 11 categories; v0.53a: tool trays gone, the chest replaces them)", main.PALETTE.size() == 160 and main.categories().size() == 11 and main.PALETTE[0].cat == "Pallets & boxes", str(main.PALETTE.size()))
 	var gren_i: int = main.PALETTE.find_custom(func(pp): return pp.label == "Ineos Grenadier Station Wagon")
 	var gren_ok := false
 	if gren_i >= 0:
@@ -1718,7 +1718,7 @@ func run(m) -> void:
 		for it in q53_ch.items_for(di):
 			if it.kind == "obj":
 				q53_n_objs += 1
-	check("...every object in objects.csv is in a drawer (159)", q53_n_objs == main.PALETTE.size(), str(q53_n_objs))
+	check("...every object in objects.csv is in a drawer (160)", q53_n_objs == main.PALETTE.size(), str(q53_n_objs))
 	check("...no tool trays anywhere (the chest replaces them)", not main.PALETTE.any(func(pp): return pp.get("outline", {}).get("tooltray", false)))
 	var q53_tools_items: Array = q53_ch.items_for(0)
 	check("...Tools drawer: 8 held tools (0.55.0: + the 1911) and the 2 whiteboards (0.53.1: the mode squares moved to the back strip)", q53_tools_items.size() == 10 and q53_tools_items.filter(func(it): return it.kind == "tool").size() == 8 and q53_tools_items.filter(func(it): return it.kind == "mode").is_empty(), str(q53_tools_items.size()))
