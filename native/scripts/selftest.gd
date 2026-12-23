@@ -80,7 +80,9 @@ func run(m) -> void:
 	check("Farizon V7E (closed van) is gone; the open-cargo V7E stays", not labels.has("Farizon V7E") and labels.has("Farizon V7E open cargo"))
 	for nm3 in ["EcoFlow DELTA Pro 3", "EcoFlow DELTA Pro 3 EB", "Anker SOLIX F3800 Plus (3.84 kWh)", "Anker SOLIX BP3800 (3.84 kWh)"]:
 		check("Power: " + nm3, labels.has(nm3) and main.PALETTE[labels.find(nm3)].cat == "Power")
-	check("v0.32: small camping batteries are gone (RIVER 3, DELTA 3, DJI Power, solar blanket)", not (labels.has("EcoFlow RIVER 3") or labels.has("EcoFlow DELTA 3 Plus") or labels.has("DJI Power 2000") or labels.has("DJI Power 500") or labels.has("Dune 300W solar blanket")))
+	check("v0.32: small camping batteries are gone (RIVER 3, DELTA 3, DJI Power)", not (labels.has("EcoFlow RIVER 3") or labels.has("EcoFlow DELTA 3 Plus") or labels.has("DJI Power 2000") or labels.has("DJI Power 500")))
+	var dune = main.PALETTE[labels.find("Dune 300W solar blanket")] if labels.has("Dune 300W solar blanket") else null
+	check("0.55.1: the fold-out solar blanket is back in Power (2830 long, 5 panels) and the newer solar arrays are still there", dune != null and dune.cat == "Power" and is_equal_approx(dune.dims.x, 2.83) and dune.outline.parts.size() > 80 and labels.has("Solar panel 550 W on ground frame") and labels.has("Freestanding solar array 5 kW (shade)"))
 	var dp = main.PALETTE[labels.find("Anker SOLIX F3800 Plus (3.84 kWh)")]
 	var deb = main.PALETTE[labels.find("Anker SOLIX BP3800 (3.84 kWh)")]
 	var st1 = main.make_shape("box", dp.dims, Vector3(140, dp.dims.y / 2.0, 140), Quaternion.IDENTITY, "P2000", dp.outline)

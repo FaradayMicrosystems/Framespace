@@ -278,3 +278,6 @@ A rough, conventional estimate for the same scope by one experienced WebXR devel
 
 ## Showcase 0.2.0 (2026-12-22)
 - 12:48 (Brisbane), by voice: things on top didn't move with what's under them; wants multiple camera angles, as wide as possible; plus a pen that doodles on the screen and stays 1 m out. Built: stacks ride along (headset rules), 7 camera angles, Wide camera (ultrawide lens + motion sensors, since Chrome's AR can't pick a lens), pen. Found and fixed: whiteboard drawings from the headset drew in the wrong place. ETA given: 35 min. AI: lens research, code, 29 new tests, release.
+
+## 0.55.1 (2026-12-23)
+- 19:16 (Brisbane), by voice: the fold-out solar panels had been replaced, not added to. Traced to v0.32, which removed the Dune 300W solar blanket along with the small camping batteries. Restored the original wireframe beside the newer arrays. ETA given: 25 min. AI: history search, restore, 1 new self-test, release.

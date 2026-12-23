@@ -1,4 +1,19 @@
-# Framespace 0.55.0 (Quest 3): floor fix + a wireframe 1911
+# Framespace 0.55.1 (Quest 3): the fold-out solar panels are back
+
+**Install:** sideload `framespace.apk` over the version you have. Your rooms are kept.
+
+- **Dune 300W solar blanket is back in the Power drawer:** the fold-out panels, opened out at 45°. 0.32 removed them when the bigger solar arrays arrived. It's the same wireframe as before, and the newer arrays all stay. The 2.83 m length and 5-panel layout are still a best guess, not a confirmed spec.
+
+## Test on the headset
+1. Open the Power drawer and take out the Dune 300W solar blanket.
+
+**Feedback I need:** is this the fold-out panel you remember, yes or no? If you own one, its unfolded length and width in mm.
+
+---
+
+Everything from 0.55.0 is below.
+
+## 0.55.0
 
 **Install:** sideload `framespace.apk` over the version you have. Your rooms are kept.
 
