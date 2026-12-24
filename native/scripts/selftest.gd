@@ -53,7 +53,7 @@ func run(m) -> void:
 	check("Yamaha XSR900 GP replaces the old motorcycle", labels.has("Yamaha XSR900 GP") and not labels.has("Motorcycle"))
 	var c20 = main.PALETTE[labels.find("20ft container")]
 	check("20ft container is 6058 x 2438 x 2591 mm outside", is_equal_approx(c20.dims.x, 6.058) and is_equal_approx(c20.dims.y, 2.591), str(c20.dims))
-	check("Palette loaded from objects.csv (159 objects, in 11 categories; v0.53a: tool trays gone, the chest replaces them)", main.PALETTE.size() == 159 and main.categories().size() == 11 and main.PALETTE[0].cat == "Pallets & boxes", str(main.PALETTE.size()))
+	check("Palette loaded from objects.csv (160 objects, in 11 categories; v0.53a: tool trays gone, the chest replaces them)", main.PALETTE.size() == 160 and main.categories().size() == 11 and main.PALETTE[0].cat == "Pallets & boxes", str(main.PALETTE.size()))
 	var gren_i: int = main.PALETTE.find_custom(func(pp): return pp.label == "Ineos Grenadier Station Wagon")
 	var gren_ok := false
 	if gren_i >= 0:
@@ -80,7 +80,9 @@ func run(m) -> void:
 	check("Farizon V7E (closed van) is gone; the open-cargo V7E stays", not labels.has("Farizon V7E") and labels.has("Farizon V7E open cargo"))
 	for nm3 in ["EcoFlow DELTA Pro 3", "EcoFlow DELTA Pro 3 EB", "Anker SOLIX F3800 Plus (3.84 kWh)", "Anker SOLIX BP3800 (3.84 kWh)"]:
 		check("Power: " + nm3, labels.has(nm3) and main.PALETTE[labels.find(nm3)].cat == "Power")
-	check("v0.32: small camping batteries are gone (RIVER 3, DELTA 3, DJI Power, solar blanket)", not (labels.has("EcoFlow RIVER 3") or labels.has("EcoFlow DELTA 3 Plus") or labels.has("DJI Power 2000") or labels.has("DJI Power 500") or labels.has("Dune 300W solar blanket")))
+	check("v0.32: small camping batteries are gone (RIVER 3, DELTA 3, DJI Power)", not (labels.has("EcoFlow RIVER 3") or labels.has("EcoFlow DELTA 3 Plus") or labels.has("DJI Power 2000") or labels.has("DJI Power 500")))
+	var dune = main.PALETTE[labels.find("Dune 300W solar blanket")] if labels.has("Dune 300W solar blanket") else null
+	check("0.55.1: the fold-out solar blanket is back in Power (2830 long, 5 panels) and the newer solar arrays are still there", dune != null and dune.cat == "Power" and is_equal_approx(dune.dims.x, 2.83) and dune.outline.parts.size() > 80 and labels.has("Solar panel 550 W on ground frame") and labels.has("Freestanding solar array 5 kW (shade)"))
 	var dp = main.PALETTE[labels.find("Anker SOLIX F3800 Plus (3.84 kWh)")]
 	var deb = main.PALETTE[labels.find("Anker SOLIX BP3800 (3.84 kWh)")]
 	var st1 = main.make_shape("box", dp.dims, Vector3(140, dp.dims.y / 2.0, 140), Quaternion.IDENTITY, "P2000", dp.outline)
@@ -1716,7 +1718,7 @@ func run(m) -> void:
 		for it in q53_ch.items_for(di):
 			if it.kind == "obj":
 				q53_n_objs += 1
-	check("...every object in objects.csv is in a drawer (159)", q53_n_objs == main.PALETTE.size(), str(q53_n_objs))
+	check("...every object in objects.csv is in a drawer (160)", q53_n_objs == main.PALETTE.size(), str(q53_n_objs))
 	check("...no tool trays anywhere (the chest replaces them)", not main.PALETTE.any(func(pp): return pp.get("outline", {}).get("tooltray", false)))
 	var q53_tools_items: Array = q53_ch.items_for(0)
 	check("...Tools drawer: 8 held tools (0.55.0: + the 1911) and the 2 whiteboards (0.53.1: the mode squares moved to the back strip)", q53_tools_items.size() == 10 and q53_tools_items.filter(func(it): return it.kind == "tool").size() == 8 and q53_tools_items.filter(func(it): return it.kind == "mode").is_empty(), str(q53_tools_items.size()))
