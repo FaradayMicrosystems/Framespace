@@ -53,7 +53,7 @@ func run(m) -> void:
 	check("Yamaha XSR900 GP replaces the old motorcycle", labels.has("Yamaha XSR900 GP") and not labels.has("Motorcycle"))
 	var c20 = main.PALETTE[labels.find("20ft container")]
 	check("20ft container is 6058 x 2438 x 2591 mm outside", is_equal_approx(c20.dims.x, 6.058) and is_equal_approx(c20.dims.y, 2.591), str(c20.dims))
-	check("Palette loaded from objects.csv (160 objects, in 11 categories; v0.53a: tool trays gone, the chest replaces them)", main.PALETTE.size() == 160 and main.categories().size() == 11 and main.PALETTE[0].cat == "Pallets & boxes", str(main.PALETTE.size()))
+	check("Palette loaded from objects.csv (175 objects, in 11 categories; v0.53a: tool trays gone, the chest replaces them)", main.PALETTE.size() == 175 and main.categories().size() == 11 and main.PALETTE[0].cat == "Pallets & boxes", str(main.PALETTE.size()))
 	var gren_i: int = main.PALETTE.find_custom(func(pp): return pp.label == "Ineos Grenadier Station Wagon")
 	var gren_ok := false
 	if gren_i >= 0:
@@ -92,6 +92,33 @@ func run(m) -> void:
 	check("An expansion battery stacks flat on its power station (Anker F3800 Plus)", absf(st2.node.position.y - deb.dims.y / 2.0 - dp.dims.y) < 0.003, str(st2.node.position))
 	main.remove_shape(st1)
 	main.remove_shape(st2)
+	# 0.56.0: one-person beds, cots and sleep systems you can buy in Brisbane, in Furniture (length, width, height in mm).
+	var beds56 := {
+		"OZtrail Easy Fold stretcher single": [2000, 800, 420], "OZtrail Easy Fold stretcher low rise": [1880, 640, 250],
+		"OZtrail Easy Fold stretcher jumbo single": [2100, 900, 420], "Coleman Instant Swagger stretcher": [1900, 600, 400],
+		"Wanderer spring mattress stretcher": [1880, 660, 380], "Helinox Cot One Convertible": [1910, 665, 165],
+		"Helinox Cot One Convertible (high legs)": [1910, 665, 380], "Disc-O-Bed Large single": [2080, 825, 430],
+		"Darche Dusk to Dawn 1100 swag": [2150, 1100, 810], "OZtrail stretcher tent 1 person": [2000, 800, 1450],
+		"Costway rollaway bed (open)": [1910, 960, 380], "Costway rollaway bed (folded)": [960, 540, 1050],
+		"Giselle folding foam mattress": [1900, 900, 150], "Exped MegaMat LXW": [1970, 770, 100], "Wanderer hammock on stand": [2760, 1080, 1000]}
+	for bn in beds56:
+		var bp = main.PALETTE[labels.find(bn)] if labels.has(bn) else null
+		var bd: Array = beds56[bn]
+		check("0.56.0 bed: " + bn, bp != null and bp.cat == "Furniture" and Vector3(bp.dims.x, bp.dims.y, bp.dims.z).is_equal_approx(Vector3(bd[0], bd[2], bd[1]) / 1000.0) and bp.outline.parts.size() >= 20, str(bp.dims) if bp != null else "missing")
+	var cot56 = main.PALETTE[labels.find("OZtrail Easy Fold stretcher single")]
+	var case56 = main.PALETTE[labels.find("Rhino cargo case 600 (CCG600)")]
+	var mat56 = main.PALETTE[labels.find("Exped MegaMat LXW")]
+	var c56 = main.make_shape("box", cot56.dims, Vector3(160, cot56.dims.y / 2.0, 160), Quaternion.IDENTITY, "Cot56", cot56.outline)
+	var r56 = main.make_shape("box", case56.dims, Vector3(166, case56.dims.y / 2.0, 166), Quaternion.IDENTITY, "Case56", case56.outline)
+	var m56 = main.make_shape("box", mat56.dims, Vector3(172, 3.0, 172), Quaternion.IDENTITY, "Mat56", mat56.outline)
+	r56.node.position = Vector3(160, case56.dims.y / 2.0, 160)
+	main.settle(r56)
+	check("0.56.0: a Rhino 600 case slides under the OZtrail stretcher and stays on the floor", absf(r56.node.position.y - case56.dims.y / 2.0) < 0.003, str(r56.node.position))
+	m56.node.position = Vector3(160, 3.0, 160)
+	main.settle(m56)
+	check("0.56.0: a sleeping mat dropped on the stretcher rests on the bed at 420 mm", absf(m56.node.position.y - mat56.dims.y / 2.0 - 0.42) < 0.003, str(m56.node.position))
+	for sh56 in [c56, r56, m56]:
+		main.remove_shape(sh56)
 	for nm2 in ["Monitor 32 in", "Stretcher cot"]:
 		check("v0.29 object: " + nm2, labels.has(nm2))
 	var ym = main.PALETTE[labels.find("Yamaha XSR900 GP")]
@@ -1718,7 +1745,7 @@ func run(m) -> void:
 		for it in q53_ch.items_for(di):
 			if it.kind == "obj":
 				q53_n_objs += 1
-	check("...every object in objects.csv is in a drawer (160)", q53_n_objs == main.PALETTE.size(), str(q53_n_objs))
+	check("...every object in objects.csv is in a drawer (175)", q53_n_objs == main.PALETTE.size(), str(q53_n_objs))
 	check("...no tool trays anywhere (the chest replaces them)", not main.PALETTE.any(func(pp): return pp.get("outline", {}).get("tooltray", false)))
 	var q53_tools_items: Array = q53_ch.items_for(0)
 	check("...Tools drawer: 8 held tools (0.55.0: + the 1911) and the 2 whiteboards (0.53.1: the mode squares moved to the back strip)", q53_tools_items.size() == 10 and q53_tools_items.filter(func(it): return it.kind == "tool").size() == 8 and q53_tools_items.filter(func(it): return it.kind == "mode").is_empty(), str(q53_tools_items.size()))

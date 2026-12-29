@@ -1,4 +1,31 @@
-# Framespace 0.55.1 (Quest 3): the fold-out solar panels are back
+# Framespace 0.56.0 (Quest 3): one-person beds, cots and sleep systems
+
+**Install:** sideload `framespace.apk` over the version you have. Your rooms are kept.
+
+**15 new objects in the Furniture drawer**, sized from product pages and shaped from product photos where I could open them. All sold in or shipping to Brisbane when checked on 29 Dec 2026.
+
+- **Stretchers:** OZtrail Easy Fold (single, low rise, jumbo single), Coleman Instant Swagger, Wanderer spring mattress.
+- **Cots:** Helinox Cot One Convertible (low, and on its high legs), Disc-O-Bed Large single.
+- **Shelters you sleep in:** Darche Dusk to Dawn 1100 swag, OZtrail 1-person stretcher tent.
+- **Guest beds:** Costway rollaway (open, and folded for storage), Giselle folding foam mattress.
+- **Other:** Exped MegaMat LXW mat, Wanderer hammock on its stand.
+
+Raised beds are open underneath, so you can store things under them. A mat dropped on a stretcher rests on the bed.
+
+**Best guesses:** the stretcher tent's bed height (420 mm), the rollaway's height with its mattress on (380 mm), the high Helinox legs' shape and the hammock's sag. The Exped mat is drawn from its specs only.
+
+## Test on the headset
+1. Open the Power / Kitchen / Furniture drawer and take out the OZtrail Easy Fold stretcher single.
+2. Slide a Rhino cargo case 600 underneath it.
+3. Drop the Exped MegaMat LXW on top.
+
+**Feedback I need:** does the case go under and stay on the floor, yes or no? Does any bed look wrong next to the real one, and if so, which?
+
+---
+
+Everything from 0.55.1 is below.
+
+## 0.55.1
 
 **Install:** sideload `framespace.apk` over the version you have. Your rooms are kept.
 
