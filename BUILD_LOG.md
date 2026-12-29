@@ -281,3 +281,6 @@ A rough, conventional estimate for the same scope by one experienced WebXR devel
 
 ## 0.55.1 (2026-12-23)
 - 19:16 (Brisbane), by voice: the fold-out solar panels had been replaced, not added to. Traced to v0.32, which removed the Dune 300W solar blanket along with the small camping batteries. Restored the original wireframe beside the newer arrays. ETA given: 25 min. AI: history search, restore, 1 new self-test, release.
+
+## 0.56.0 (2026-12-29)
+- 16:15 (Brisbane): one-person beds, cots and sleep systems, wireframes based on real product photos; mid-build she asked for only ones available in Brisbane (the European Disc-O-Bed was swapped for the model that ships from Capalaba). 15 objects in Furniture; raised beds are hollow so gear fits under them. ETA given: 35 min. AI: product, photo and stock research, scripted wireframes, 17 new self-tests, release.
