@@ -1,5 +1,5 @@
 extends Node3D
-## Framespace native (Meta Quest 3): wireframe design + measuring over passthrough, saved rooms.
+## Framespace native (Meta Quest 3 and Valve Steam Frame): wireframe design + measuring over passthrough, saved rooms.
 ## Port of the WebXR prototype (../app.js). Everything is built in code so the scene file stays tiny.
 ##
 ## Coordinates: shapes and measurements live under `content`, which is placed on the floor where you
@@ -9,7 +9,7 @@ extends Node3D
 const UIPanel := preload("res://scripts/ui_panel.gd")
 const SceneAnchorScene := preload("res://scene_anchor.tscn")
 
-const BUILD := "0.55.1"
+const BUILD := "0.57.0"
 const MIN_SIZE := 0.01        # 1 cm smallest dimension
 const SNAP_POINT := 0.025     # tape points snap to corners/points within 2.5 cm
 const CLIP_MAX := 5
@@ -491,6 +491,7 @@ var menu_dirty := true
 var selftest := false
 var share                      # scripts/share.gd: Share to phone
 var chest                      # scripts/chest.gd: v0.53a tool chest (drawers instead of menus)
+var steam_frame := OS.has_feature("steamframe")   # 0.57: the Steam Frame build (feature set by its export preset)
 var jacked := false            # v0.53a Jack in: black background behind the wireframes (no passthrough)
 var world_env: Environment
 
@@ -569,8 +570,13 @@ func _init_xr() -> void:
 		vp.use_xr = true
 		vp.transparent_bg = true
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
-		if xr_interface.get_supported_environment_blend_modes().has(XRInterface.XR_ENV_BLEND_MODE_ALPHA_BLEND):
+		# Passthrough. Quest and Steam Frame both do it with alpha blend: the headset puts the room behind every clear pixel.
+		var modes: Array = xr_interface.get_supported_environment_blend_modes()
+		var see_room := modes.has(XRInterface.XR_ENV_BLEND_MODE_ALPHA_BLEND)
+		if see_room:
 			xr_interface.environment_blend_mode = XRInterface.XR_ENV_BLEND_MODE_ALPHA_BLEND
+		print("Framespace %s: %s, %s, blend modes %s, passthrough %s." % [BUILD, headset_name(),
+			RenderingServer.get_current_rendering_method(), modes, "on" if see_room else "NOT OFFERED by the headset"])
 		xr_interface.session_begun.connect(_on_session_begun)
 		xr_interface.session_stopping.connect(_on_session_stopping)
 		if xr_interface.has_signal("pose_recentered"):
@@ -594,7 +600,16 @@ func set_jack(on: bool) -> void:
 	menu_dirty = true
 
 
+func headset_name() -> String:
+	return "Steam Frame" if steam_frame else "Quest headset"
+
+
 func _on_session_begun() -> void:
+	if steam_frame:
+		# The Frame picks its own refresh rate (72-144 Hz): step physics with it so held things stay smooth.
+		var hz: float = xr_interface.get_display_refresh_rate()
+		if hz >= 60.0:
+			Engine.physics_ticks_per_second = roundi(hz)
 	# Give tracking a moment to settle before placing the room where you stand.
 	await get_tree().create_timer(1.0).timeout
 	start_rooms()
@@ -763,7 +778,8 @@ func _build_world() -> void:
 		ctrls.append(c)
 
 	# Meta scene understanding (walls, floor, tables, room mesh from Space Setup).
-	if ClassDB.class_exists("OpenXRFbSceneManager"):
+	# The Steam Frame has no room scan, so there you get the floor, and Wall draw for the walls.
+	if not steam_frame and ClassDB.class_exists("OpenXRFbSceneManager"):
 		scene_mgr = ClassDB.instantiate("OpenXRFbSceneManager")
 		scene_mgr.name = "SceneManager"
 		scene_mgr.set("default_scene", SceneAnchorScene)
@@ -2118,6 +2134,8 @@ func menu_items() -> Array:
 			{"id": "roomvis", "label": button_text("roomvis")},
 		]
 	for id in (MENU_TOOLS if menu_kind == "tools" else MENU_SETTINGS):
+		if steam_frame and id in ["scan", "roomvis"]:
+			continue     # no room scan on this headset
 		var col := Color.WHITE
 		if id in MEASURE_TOOLS or id == "boxdraw":
 			col = C_YELLOW
@@ -2589,7 +2607,7 @@ func on_button(id: String, c: Ctrl = null) -> void:
 				scene_mgr.call("request_scene_capture")
 				set_status("Opening Space Setup...")
 			else:
-				set_status("Room scan isn't available here.")
+				set_status("Steam Frame has no room scan. Trace your real walls with Wall draw and things stick to them." if steam_frame else "Room scan isn't available here.")
 		"clear":
 			var ss := shapes.filter(func(x): return not x.pinned)     # pinned objects stay
 			var ms := measures.duplicate()

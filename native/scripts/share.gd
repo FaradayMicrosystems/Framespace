@@ -207,7 +207,7 @@ func _reply(c: Dictionary, status: int, data) -> void:
 ## The API itself: [status, data].
 func handle(method: String, path: String, query: Dictionary, headers: Dictionary, body: String) -> Array:
 	if path == "/fs/hello":
-		return [200, {"app": "Framespace", "version": main.BUILD, "proto": PROTO, "name": "Quest headset"}]
+		return [200, {"app": "Framespace", "version": main.BUILD, "proto": PROTO, "name": main.headset_name()}]
 	var now := Time.get_ticks_msec()
 	if now < locked_until:
 		return [429, {"error": "Too many wrong codes. Wait 30 seconds."}]
