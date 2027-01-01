@@ -1,4 +1,34 @@
-# Framespace 0.56.0 (Quest 3): one-person beds, cots and sleep systems
+# Framespace 0.57.0: now on Steam Frame too
+
+The same app, now also built natively for SteamOS on the Steam Frame, with passthrough on from the start. **Not yet tested on a real Steam Frame.**
+
+**Quest 3:** sideload `framespace.apk` over the version you have. Your rooms are kept, and nothing changes on the Quest.
+
+**Steam Frame**, all on the headset:
+1. Desktop > web browser > download `framespace-steamframe.tar.gz` from this page.
+2. Right-click it (push the thumbstick in) > Extract > Extract here.
+3. Open the Framespace folder, double-click `install.py`, choose Execute.
+4. Steam library > Non-Steam > Framespace.
+
+If Steam doesn't answer, turn on Developer Mode in Steam's settings and run `install.py` again.
+
+**Different on the Frame:** the room is black and white without the colour camera add-on, and there's no room scan, so real walls and tables don't snap by themselves. Trace walls with Wall draw and things stick to those.
+
+## Test on the Steam Frame
+1. Start it. Can you see the real room behind the tool chest?
+2. Is the chest sitting on the floor, castors down?
+3. Left Y-side buttons (D-pad) and right B: does the chest come over?
+4. Grip a drawer handle and pull. Full grip (grip + trigger) a mini and carry it out.
+5. Left View button: does the settings menu open?
+6. Tape-measure something you know the length of.
+
+**Feedback I need:** pass or fail for each, and the measured vs real length for 6. If it doesn't start, send `framespace.log` from `~/.local/state/framespace`.
+
+---
+
+Everything from 0.56.0 is below.
+
+## 0.56.0: one-person beds, cots and sleep systems
 
 **Install:** sideload `framespace.apk` over the version you have. Your rooms are kept.
 

@@ -1,5 +1,5 @@
 name: Framespace + Showcase apps
-# Every release holds two apps: Framespace (Quest, native/) and Framespace Showcase (Android phone, showcase/).
+# Every release holds two apps: Framespace (Quest APK + Steam Frame build, both from native/) and Framespace Showcase (Android phone, showcase/).
 # Each has its own version number: native/VERSION and showcase/VERSION. Bump either one to cut a new release.
 # Builds the native Quest 3 app (native/) with Godot, runs its headless self-test,
 # checks the APK manifest (boundaryless + passthrough), and uploads the APK.
@@ -38,7 +38,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/godot-cache
-          key: godot-${{ env.GODOT_VERSION }}-vendors-${{ env.VENDORS_VERSION }}
+          key: godot-${{ env.GODOT_VERSION }}-vendors-${{ env.VENDORS_VERSION }}-arm64linux
 
       - name: Download Godot, Android templates and Meta OpenXR plugin
         if: steps.cache.outputs.cache-hit != 'true'
@@ -48,8 +48,8 @@ jobs:
           curl -sSLf -o godot.zip $base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
           unzip -q godot.zip && rm godot.zip && mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 godot
           curl -sSLf -o templates.tpz $base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
-          # Only the Android pieces are needed.
-          unzip -q templates.tpz 'templates/android_*' 'templates/version.txt' && rm templates.tpz
+          # Only the Android pieces and the 64-bit Arm Linux one (Steam Frame) are needed.
+          unzip -q templates.tpz 'templates/android_*' 'templates/linux_release.arm64' 'templates/version.txt' && rm templates.tpz
           curl -sSLf -o vendors.zip https://github.com/GodotVR/godot_openxr_vendors/releases/download/${VENDORS_VERSION}/godotopenxrvendorsaddon.zip
           unzip -q vendors.zip 'asset/addons/*' && rm vendors.zip
 
@@ -112,6 +112,19 @@ jobs:
           test -f native/build/framespace.apk || { echo "::error::APK was not produced"; exit 1; }
           ls -la native/build
 
+      - name: Build Steam Frame app (native SteamOS, arm64)
+        run: |
+          set -o pipefail
+          mkdir -p native/build/steamframe
+          ~/godot-cache/godot --headless --path native --export-release "Steam Frame" build/steamframe/framespace.arm64 2>&1 | tee -a export.log
+          ./native/steamframe/package.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: framespace-steamframe
+          path: native/build/framespace-steamframe.tar.gz
+          retention-days: 30
+
       - name: Check manifest (boundaryless, passthrough, anchors, scene)
         run: |
           aapt2=$(ls -d $ANDROID_SDK_ROOT/build-tools/*/ | sort -V | tail -1)aapt2
@@ -134,9 +147,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete native-latest --yes --cleanup-tag || true
-          gh release create native-latest native/build/framespace.apk showcase/build/framespace-showcase.apk \
+          gh release create native-latest native/build/framespace.apk native/build/framespace-steamframe.tar.gz showcase/build/framespace-showcase.apk \
             --title "Framespace + Showcase (latest build)" --prerelease \
-            --notes "framespace.apk is for the Quest 3 (developer mode); framespace-showcase.apk is for an Android phone. Built from ${GITHUB_SHA::7}. See native/README.md for steps."
+            --notes "framespace.apk is for the Quest 3 (developer mode); framespace-steamframe.tar.gz is for the Steam Frame; framespace-showcase.apk is for an Android phone. Built from ${GITHUB_SHA::7}. See native/README.md for steps."
 
       - name: Publish versioned release (both apps, once per pair of versions)
         # Bump native/VERSION (and version/name + version/code in export_presets.cfg) and/or showcase/VERSION to cut a new release.
@@ -156,7 +169,7 @@ jobs:
           notes=/tmp/notes.md
           { cat native/RELEASE_NOTES.md; printf '\n---\n\n'; cat showcase/RELEASE_NOTES.md; } > "$notes"
           gh release delete "$tag" --yes || true
-          gh release create "$tag" native/build/framespace.apk "native/build/framespace-v$F.apk" \
+          gh release create "$tag" native/build/framespace.apk "native/build/framespace-v$F.apk" native/build/framespace-steamframe.tar.gz \
             showcase/build/framespace-showcase.apk "showcase/build/framespace-showcase-v$S.apk" \
             --target "$GITHUB_SHA" --title "Framespace $F + Showcase $S" --notes-file "$notes" --latest
 

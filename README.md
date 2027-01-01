@@ -4,7 +4,9 @@ Measure, design and wireframe real spaces on **Meta Quest 3**, right in the brow
 
 **Open on the headset:** https://faradaymicrosystems.github.io/Framespace/
 
-**Native app (offline, saved rooms, no boundary):** see [native/README.md](native/README.md). Download the APK from the [latest release](https://github.com/FaradayMicrosystems/Framespace/releases/latest) (v0.22) and sideload it.
+**Native app (offline, saved rooms, no boundary):** see [native/README.md](native/README.md). Download the APK from the [latest release](https://github.com/FaradayMicrosystems/Framespace/releases/latest) and sideload it.
+
+**Steam Frame:** the same app, built natively for SteamOS, with passthrough. See [Install on a Steam Frame](native/README.md#install-on-a-steam-frame).
 
 **Phone app:** [Framespace Showcase](showcase/README.md) opens your rooms in AR on an Android phone, and boxes real objects to use in the headset. Every release holds both apps, each with its own version number.
 

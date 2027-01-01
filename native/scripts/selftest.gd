@@ -801,6 +801,12 @@ func run(m) -> void:
 	press.call("menu")
 	check("Left ≡: settings menu (24 buttons: Jack in, Undo, Redo, Grid, Snap angle, Reset position, Show hidden + the old 17)", main.menu.is_open and main.menu_kind == "settings" and main.menu.items.size() == 24 and main.menu.item("jackin") != null and main.menu.item("redo") != null and main.menu.item("fixfloor") != null and main.menu.item("grid") != null and main.menu.item("occlude") == null and main.menu.item("copy") == null, str(main.menu.items.size()))
 	check("...the toggle reads Jack in", main.button_text("jackin") == "Jack in")
+	main.steam_frame = true      # 0.57: what the Steam Frame build does differently
+	var fr_ids: Array = main.menu_items().map(func(i): return i.id)
+	check("0.57 Steam Frame: settings leave out Scan room and Room lines (no room scan there), nothing else", fr_ids.size() == 22 and not ("scan" in fr_ids) and not ("roomvis" in fr_ids) and "jackin" in fr_ids, str(fr_ids))
+	check("...and it tells the phone it's a Steam Frame", main.share.handle("GET", "/fs/hello", {}, {}, "")[1].name == "Steam Frame")
+	main.steam_frame = false
+	check("...while the Quest build still says Quest headset", main.share.handle("GET", "/fs/hello", {}, {}, "")[1].name == "Quest headset")
 	main.on_button("jackin")
 	check("v0.53a Jack in: black background behind the wireframes, button reads To the real", main.jacked and main.world_env.background_color == Color(0, 0, 0, 1) and main.button_text("jackin") == "To the real")
 	main.on_button("jackin")
