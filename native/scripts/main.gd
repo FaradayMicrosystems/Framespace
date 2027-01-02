@@ -9,7 +9,7 @@ extends Node3D
 const UIPanel := preload("res://scripts/ui_panel.gd")
 const SceneAnchorScene := preload("res://scene_anchor.tscn")
 
-const BUILD := "0.57.0"
+const BUILD := "0.57.1"
 const MIN_SIZE := 0.01        # 1 cm smallest dimension
 const SNAP_POINT := 0.025     # tape points snap to corners/points within 2.5 cm
 const CLIP_MAX := 5
@@ -540,6 +540,8 @@ var mat_handle := {}
 func _ready() -> void:
 	name = "Main"
 	selftest = OS.get_cmdline_user_args().has("--selftest")
+	if steam_frame and not selftest and find_headset():
+		return
 	load_palette()
 	load_custom()
 	_build_assets()
@@ -560,6 +562,26 @@ func _ready() -> void:
 		var t = load("res://scripts/selftest.gd").new()
 		add_child(t)
 		t.run.call_deferred(self)
+
+
+## 0.57.1, Steam Frame: Framespace is one file you double-click, so nothing outside has told it where the headset's VR is.
+## If VR didn't start, start once more, pointed at the Frame's own SteamVR. True = this copy is closing.
+const FRAME_VR := "/opt/steamvr/steamxr_linuxarm64.json"
+
+func find_headset() -> bool:
+	var xr := XRServer.find_interface("OpenXR")
+	if xr and xr.is_initialized():
+		return false
+	if OS.get_environment("FRAMESPACE_RETRY") == "" and FileAccess.file_exists(FRAME_VR):
+		print("Framespace: starting again on the headset's own SteamVR.")
+		OS.set_environment("FRAMESPACE_RETRY", "1")
+		OS.set_environment("XR_RUNTIME_JSON", FRAME_VR)
+		if OS.create_process(OS.get_executable_path(), ["--xr-mode", "on"]) > 0:
+			set_process(false)
+			get_tree().quit()
+			return true
+	OS.alert("SteamVR didn't answer. Put the headset on, make sure SteamVR is running, then open Framespace again.", "Framespace")
+	return false
 
 
 func _init_xr() -> void:

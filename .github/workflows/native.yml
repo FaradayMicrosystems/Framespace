@@ -116,7 +116,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p native/build/steamframe
-          ~/godot-cache/godot --headless --path native --export-release "Steam Frame" build/steamframe/framespace.arm64 2>&1 | tee -a export.log
+          ~/godot-cache/godot --headless --path native --export-release "Steam Frame" build/steamframe/Framespace 2>&1 | tee -a export.log
           ./native/steamframe/package.sh
 
       - uses: actions/upload-artifact@v4

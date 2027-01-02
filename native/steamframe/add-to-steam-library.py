@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Puts Framespace in this Steam Frame's Steam library. Double-click it on the headset (Desktop) and pick Execute.
+"""OPTIONAL: lists Framespace in this Steam Frame's Steam library. You don't need it: double-clicking Framespace runs it.
 
 Copies the app to ~/devkit-game/Framespace and asks the running Steam client to list it, the way Valve's
 devkit tools do. Your rooms live elsewhere (~/.local/share/godot), so updating or removing keeps them.
-  python3 install.py --uninstall     take it out again
+  python3 add-to-steam-library.py --uninstall     take it out again
 """
 import json
 import os
@@ -16,7 +16,11 @@ from pathlib import Path
 from urllib.parse import quote_plus
 
 APP = "Framespace"
-FILES = {"framespace.arm64": 0o755, "framespace.pck": 0o644, "launch.sh": 0o755, "vrpreferences.json": 0o644}
+LAUNCH = """#!/bin/sh
+cd "$(dirname "$0")"
+export XR_RUNTIME_JSON="${XR_RUNTIME_JSON:-/opt/steamvr/steamxr_linuxarm64.json}"
+exec ./Framespace --xr-mode on "$@"
+"""
 GAMES = Path.home() / "devkit-game"
 STEAM = Path.home() / ".steam"
 
@@ -52,15 +56,16 @@ def ask_steam(command, seconds=20):
 
 
 def install(here):
-    gone = [f for f in FILES if not (here / f).is_file()]
-    if gone:
-        raise RuntimeError(f"{', '.join(gone)} missing. Extract the whole download first, then run install.py from that folder.")
+    if not (here / APP).is_file():
+        raise RuntimeError("The Framespace file isn't next to this one. Extract the whole download first.")
     new, app = GAMES / f".{APP}.new", GAMES / APP
     shutil.rmtree(new, ignore_errors=True)
     new.mkdir(parents=True)
-    for f, mode in FILES.items():
-        shutil.copyfile(here / f, new / f)
-        (new / f).chmod(mode)
+    shutil.copyfile(here / APP, new / APP)
+    (new / "launch.sh").write_text(LAUNCH)
+    (new / "vrpreferences.json").write_text(json.dumps({"steam_frame": {"preferMinRefreshRate": 90}}))
+    for f in (APP, "launch.sh"):
+        (new / f).chmod(0o755)
     shutil.rmtree(app, ignore_errors=True)
     new.rename(app)
     (GAMES / f"{APP}-argv.json").write_text(json.dumps(["./launch.sh"]))
@@ -77,7 +82,7 @@ def uninstall():
 
 def main():
     if not steam_up():
-        say("Steam isn't running. Start Steam, then run install.py again.", bad=True)
+        say("Steam isn't running. Start Steam, then run this again.", bad=True)
         return 1
     try:
         if "--uninstall" in sys.argv:
@@ -85,9 +90,9 @@ def main():
             say("Framespace removed. Your rooms are still saved.")
         else:
             install(Path(__file__).resolve().parent)
-            say("Framespace is installed.\n\nSteam library > Non-Steam > Framespace.")
+            say("Framespace is in your Steam library, under Non-Steam.")
     except (OSError, RuntimeError, TimeoutError) as e:
-        say(f"That didn't work: {e}\n\nTurn on Developer Mode in Steam's settings, then run install.py again.", bad=True)
+        say(f"That didn't work: {e}\n\nTurn on Developer Mode in Steam's settings, then run this again.", bad=True)
         return 1
     return 0
 
