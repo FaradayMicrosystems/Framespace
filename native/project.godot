@@ -8,6 +8,7 @@ config/name="Framespace"
 config/version="0.5.0"
 config/description="Measure, design and wireframe real spaces on Meta Quest 3. Offline."
 run/main_scene="res://main.tscn"
+run/flush_stdout_on_print.steamframe=true
 config/features=PackedStringArray("4.6", "GL Compatibility")
 config/icon="res://icon.svg"
 

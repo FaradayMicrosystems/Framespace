@@ -287,3 +287,6 @@ A rough, conventional estimate for the same scope by one experienced WebXR devel
 
 ## 0.57.0 (2027-01-01)
 - 13:55 (Brisbane), by voice: Framespace running natively on the Steam Frame, same app, in passthrough. Built: a second export from the same code (SteamOS arm64, Vulkan Mobile renderer, alpha-blend passthrough), an on-headset installer that adds it to the Steam library, release pipeline. Checked in a simulated OpenXR headset (session starts; it offers no passthrough to test) and by comparing both renderers' pictures; not yet on a real Frame. ETA given: 40 min. AI: platform research, code, 3 new self-tests, release.
+
+## 0.57.1 (2027-01-02)
+- 14:43 (Brisbane): the Steam Frame version has to run without installing. Now one file you double-click; it finds the headset's SteamVR itself. The Steam library installer is optional. ETA given: 20 min. AI: research, code, start-up tests in a simulated headset, release.

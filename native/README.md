@@ -22,25 +22,24 @@ Built with Godot 4.6.2 and Meta's official OpenXR plugin (GodotOpenXRVendors 5.0
 Updates install over the top and keep your saved rooms, because every build is signed with the same key (`framespace-sideload.keystore`).
 Uninstalling the app deletes its saved rooms.
 
-## Install on a Steam Frame
+## Run on a Steam Frame
 
 Same app, same objects, same controls, built natively for SteamOS (64-bit Arm Linux). No PC, no Android layer.
 
 1. On the headset, open the **Desktop** and a web browser. Download [framespace-steamframe.tar.gz](https://github.com/FaradayMicrosystems/Framespace/releases/latest/download/framespace-steamframe.tar.gz).
 2. In the file manager, right-click the download (push the thumbstick in) > **Extract** > **Extract here**.
-3. Open the **Framespace** folder, double-click **install.py** and choose **Execute**.
-4. Steam library > **Non-Steam** > **Framespace**.
+3. Open the folder and double-click **Framespace**. That's it: one file, nothing to install.
 
-If it says Steam didn't answer, turn on **Developer Mode** in Steam's settings and run `install.py` again. To update, do the same with the newer download; your rooms are kept. To remove it: `python3 install.py --uninstall`.
+To update, use the newer download; your rooms are kept. To remove it, delete the folder. Optional: `add-to-steam-library.py` lists it in Steam under Non-Steam (needs **Developer Mode** if Steam doesn't answer).
 
 **What differs from the Quest:**
 - Passthrough is black and white, unless the Frame has the Arcturus colour camera.
 - There's no room scan, so nothing snaps to your real walls or tables by itself. The floor works. Trace real walls with **Wall draw** and things stick to those.
 - Buttons: left **View** = the ≡ menu, hold the **system button** to recenter. The left D-pad stands in for X / Y.
 - Boundary: SteamVR's own, set in SteamVR. The app can't turn it off.
-- Exports go to `Downloads/Framespace`. Log: `~/.local/state/framespace/framespace.log`.
+- Exports go to `Downloads/Framespace`. Logs: `~/.local/share/godot/app_userdata/Framespace/logs`.
 
-Build it: `godot --headless --path native --export-release "Steam Frame" build/steamframe/framespace.arm64`, then `native/steamframe/package.sh`. Lines ending `.steamframe` in `project.godot` and `steam_frame` in `main.gd` are all that's specific to it.
+Build it: `godot --headless --path native --export-release "Steam Frame" build/steamframe/Framespace`, then `native/steamframe/package.sh`. Lines ending `.steamframe` in `project.godot` and `steam_frame` in `main.gd` are all that's specific to it.
 
 ## Controls
 

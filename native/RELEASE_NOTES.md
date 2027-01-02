@@ -1,16 +1,33 @@
-# Framespace 0.57.0: now on Steam Frame too
+# Framespace 0.57.1: runs on Steam Frame without installing
+
+Framespace for the Steam Frame is now **one file that you open and it runs**. No installer, no Developer Mode, no Steam library entry. **Not yet tested on a real Steam Frame.**
+
+**Steam Frame**, on the headset's Desktop:
+1. Download `framespace-steamframe.tar.gz` from this page in a web browser.
+2. Right-click it (push the thumbstick in) > Extract > Extract here.
+3. Open the folder and double-click **Framespace**.
+
+To remove it, delete the folder. Your rooms are kept separately. Want it in your Steam library? That's what the optional `add-to-steam-library.py` is for.
+
+**Quest 3:** nothing changes except the version number. Sideload `framespace.apk` as usual if you want it.
+
+## Test on the Steam Frame
+1. Double-click Framespace. Does it open around you, with the real room visible?
+
+**Feedback I need:** yes or no. If no, the exact words on any message, and the newest file in `~/.local/share/godot/app_userdata/Framespace/logs`.
+
+---
+
+Everything from 0.57.0 is below.
+
+## 0.57.0: now on Steam Frame too
 
 The same app, now also built natively for SteamOS on the Steam Frame, with passthrough on from the start. **Not yet tested on a real Steam Frame.**
 
 **Quest 3:** sideload `framespace.apk` over the version you have. Your rooms are kept, and nothing changes on the Quest.
 
 **Steam Frame**, all on the headset:
-1. Desktop > web browser > download `framespace-steamframe.tar.gz` from this page.
-2. Right-click it (push the thumbstick in) > Extract > Extract here.
-3. Open the Framespace folder, double-click `install.py`, choose Execute.
-4. Steam library > Non-Steam > Framespace.
-
-If Steam doesn't answer, turn on Developer Mode in Steam's settings and run `install.py` again.
+replaced by the no-install steps in 0.57.1 above.
 
 **Different on the Frame:** the room is black and white without the colour camera add-on, and there's no room scan, so real walls and tables don't snap by themselves. Trace walls with Wall draw and things stick to those.
 
